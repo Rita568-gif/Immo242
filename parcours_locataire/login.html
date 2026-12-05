@@ -295,8 +295,8 @@
 
         showMessage(`Connexion réussie ! Bienvenue ${data.user.full_name}.`, 'success');
 
-        // Redirection vers l'accueil locataire (à décommenter quand index.html est prêt)
-        // setTimeout(() => { window.location.href = 'index.html'; }, 1000);
+        // Redirection vers l'accueil locataire 
+        setTimeout(() => { window.location.href = 'login.html'; }, 1000);
       } catch (err) {
         showMessage(err.message, 'error');
       } finally {

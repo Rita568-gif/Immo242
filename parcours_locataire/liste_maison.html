@@ -1,0 +1,14 @@
+<script>
+  const token = localStorage.getItem('immo242_token');
+  const user = JSON.parse(localStorage.getItem('immo242_user') || 'null');
+
+  if (!token || !user) {
+    window.location.href = 'login.html';
+  }
+
+  function logout() {
+    localStorage.removeItem('immo242_token');
+    localStorage.removeItem('immo242_user');
+    window.location.href = 'login.html';
+  }
+</script>
