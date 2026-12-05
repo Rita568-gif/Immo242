@@ -296,7 +296,7 @@
         showMessage(`Connexion réussie ! Bienvenue ${data.user.full_name}.`, 'success');
 
         // Redirection vers l'accueil locataire 
-        setTimeout(() => { window.location.href = 'login.html'; }, 1000);
+        setTimeout(() => { window.location.href = 'liste_maison.html'; }, 1000);
       } catch (err) {
         showMessage(err.message, 'error');
       } finally {
