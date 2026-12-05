@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Connexion — Immo242</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      background-color: #f4f6f9;
+      color: #1e293b;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+
+    .card {
+      background: #ffffff;
+      width: 100%;
+      max-width: 400px;
+      border-radius: 16px;
+      padding: 28px 24px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.06);
+    }
+
+    .logo {
+      font-size: 24px;
+      font-weight: 800;
+      color: #0f766e;
+      margin-bottom: 6px;
+    }
+
+    .subtitle {
+      font-size: 14px;
+      color: #64748b;
+      margin-bottom: 24px;
+    }
+
+    .field {
+      margin-bottom: 16px;
+    }
+
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: #334155;
+    }
+
+    .phone-group {
+      display: flex;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #fff;
+    }
+
+    .prefix {
+      background: #f1f5f9;
+      padding: 12px 14px;
+      font-weight: 600;
+      color: #0f172a;
+      border-right: 1.5px solid #cbd5e1;
+      user-select: none;
+    }
+
+    input {
+      width: 100%;
+      padding: 12px 14px;
+      font-size: 16px;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 10px;
+      outline: none;
+    }
+
+    .phone-group input {
+      border: none;
+      border-radius: 0;
+    }
+
+    input:focus, .phone-group:focus-within {
+      border-color: #0f766e;
+    }
+
+    button {
+      width: 100%;
+      padding: 13px;
+      background-color: #0f766e;
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 600;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.2s;
+      margin-top: 4px;
+    }
+
+    button:hover {
+      background-color: #0d5f59;
+    }
+
+    button:disabled {
+      background-color: #94a3b8;
+      cursor: not-allowed;
+    }
+
+    .btn-secondary {
+      background-color: transparent;
+      color: #0f766e;
+      border: 1.5px solid #0f766e;
+      margin-top: 10px;
+    }
+
+    .btn-secondary:hover {
+      background-color: #f0fdfa;
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    .alert {
+      margin-top: 16px;
+      padding: 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    .alert-error {
+      background-color: #fef2f2;
+      color: #b91c1c;
+      border: 1px solid #fecaca;
+    }
+
+    .alert-success {
+      background-color: #f0fdf4;
+      color: #15803d;
+      border: 1px solid #bbf7d0;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">Immo242</div>
+    <p class="subtitle">Trouvez votre logement à Brazzaville et Pointe-Noire</p>
+
+    <!-- ÉTAPE 1 : Numéro de téléphone -->
+    <form id="phoneForm">
+      <div class="field">
+        <label for="fullName">Nom complet (optionnel)</label>
+        <input type="text" id="fullName" placeholder="Ex : Rita Kikhounga" />
+      </div>
+
+      <div class="field">
+        <label for="phoneInput">Numéro de téléphone (Congo)</label>
+        <div class="phone-group">
+          <span class="prefix">+242</span>
+          <input
+            type="tel"
+            id="phoneInput"
+            placeholder="06 123 45 67"
+            maxlength="12"
+            required
+          />
+        </div>
+      </div>
+
+      <button type="submit" id="sendOtpBtn">Recevoir le code OTP</button>
+    </form>
+
+    <!-- ÉTAPE 2 : Saisie du code OTP -->
+    <form id="otpForm" class="hidden">
+      <div class="field">
+        <label for="otpInput">Code de vérification à 6 chiffres</label>
+        <input
+          type="text"
+          id="otpInput"
+          placeholder="123456"
+          maxlength="6"
+          inputmode="numeric"
+          required
+        />
+      </div>
+
+      <button type="submit" id="verifyOtpBtn">Se connecter</button>
+      <button type="button" id="backBtn" class="btn-secondary">Changer de numéro</button>
+    </form>
+
+    <div id="messageBox" class="alert hidden"></div>
+  </div>
+
+  <script>
+    const API_URL = 'http://localhost:3000';
+
+    const phoneForm = document.getElementById('phoneForm');
+    const otpForm = document.getElementById('otpForm');
+    const fullNameInput = document.getElementById('fullName');
+    const phoneInput = document.getElementById('phoneInput');
+    const otpInput = document.getElementById('otpInput');
+    const sendOtpBtn = document.getElementById('sendOtpBtn');
+    const verifyOtpBtn = document.getElementById('verifyOtpBtn');
+    const backBtn = document.getElementById('backBtn');
+    const messageBox = document.getElementById('messageBox');
+
+    let currentPhone = '';
+
+    function showMessage(text, type = 'success') {
+      messageBox.textContent = text;
+      messageBox.className = `alert ${type === 'error' ? 'alert-error' : 'alert-success'}`;
+      messageBox.classList.remove('hidden');
+    }
+
+    function hideMessage() {
+      messageBox.classList.add('hidden');
+    }
+
+    // Étape 1 : Envoi du numéro à POST /auth/otp
+    phoneForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideMessage();
+
+      const digits = phoneInput.value.replace(/\s+/g, '');
+      currentPhone = `+242${digits}`;
+
+      sendOtpBtn.disabled = true;
+      sendOtpBtn.textContent = 'Envoi en cours...';
+
+      try {
+        const res = await fetch(`${API_URL}/auth/otp`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone_number: currentPhone })
+        });
+
+        const data = await res.json();
+
+        if (!res.ok || !data.success) {
+          throw new Error(data.message || 'Impossible d’envoyer le code OTP');
+        }
+
+        showMessage(data.message, 'success');
+        phoneForm.classList.add('hidden');
+        otpForm.classList.remove('hidden');
+        otpInput.focus();
+      } catch (err) {
+        showMessage(err.message, 'error');
+      } finally {
+        sendOtpBtn.disabled = false;
+        sendOtpBtn.textContent = 'Recevoir le code OTP';
+      }
+    });
+
+    // Étape 2 : Vérification du code à POST /auth/verify
+    otpForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      hideMessage();
+
+      const otpCode = otpInput.value.trim();
+      const fullName = fullNameInput.value.trim();
+
+      verifyOtpBtn.disabled = true;
+      verifyOtpBtn.textContent = 'Vérification...';
+
+      try {
+        const res = await fetch(`${API_URL}/auth/verify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phone_number: currentPhone,
+            otp_code: otpCode,
+            full_name: fullName || undefined
+          })
+        });
+
+        const data = await res.json();
+
+        if (!res.ok || !data.success) {
+          throw new Error(data.message || 'Code OTP invalide');
+        }
+
+        // Sauvegarde du token JWT et des infos utilisateur dans le navigateur
+        localStorage.setItem('immo242_token', data.token);
+        localStorage.setItem('immo242_user', JSON.stringify(data.user));
+
+        showMessage(`Connexion réussie ! Bienvenue ${data.user.full_name}.`, 'success');
+
+        // Redirection vers l'accueil locataire (à décommenter quand index.html est prêt)
+        // setTimeout(() => { window.location.href = 'index.html'; }, 1000);
+      } catch (err) {
+        showMessage(err.message, 'error');
+      } finally {
+        verifyOtpBtn.disabled = false;
+        verifyOtpBtn.textContent = 'Se connecter';
+      }
+    });
+
+    // Retour à la saisie du numéro
+    backBtn.addEventListener('click', () => {
+      hideMessage();
+      otpInput.value = '';
+      otpForm.classList.add('hidden');
+      phoneForm.classList.remove('hidden');
+    });
+  </script>
+</body>
+</html>

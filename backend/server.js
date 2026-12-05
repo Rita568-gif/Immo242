@@ -1,0 +1,24 @@
+import express from 'express';
+import cors from 'cors';
+import dotenv from 'dotenv';
+import authRoutes from './route/auth.js';
+
+dotenv.config();
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.use(cors());
+app.use(express.json());
+
+// Route de test pour vérifier que le serveur tourne
+app.get('/', (req, res) => {
+  res.json({ status: 'OK', service: 'Immo242 API' });
+});
+
+// Routes d'authentification (+242 + OTP)
+app.use('/auth', authRoutes);
+
+app.listen(PORT, () => {
+  console.log(`Serveur Immo242 démarré sur http://localhost:${PORT}`);
+});
