@@ -1,0 +1,7 @@
+name : Deploy Web to Vercel
+on : 
+push :
+branches : [main]
+paths : 
+ - 'immo242_app/**'
+ 
