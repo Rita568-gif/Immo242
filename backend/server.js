@@ -19,6 +19,6 @@ app.get('/', (req, res) => {
 // Routes d'authentification (+242 + OTP)
 app.use('/auth', authRoutes);
 
-app.listen(PORT, () => {
-  console.log(`Serveur Immo242 démarré sur http://localhost:${PORT}`);
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Serveur Immo242 démarré sur http://0.0.0.0:${PORT}`);
 });

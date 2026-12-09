@@ -1,5 +1,6 @@
 import express from 'express';
 import jwt from 'jsonwebtoken';
+import bcrypt from 'bcrypt';
 import { supabase } from '../db/supabase.js';
 
 const router = express.Router();
@@ -118,6 +119,106 @@ router.post('/verify', async (req, res) => {
       message: 'Erreur serveur lors de la vérification',
       details: err.message
     });
+  }
+});
+
+// ROUTE D'INSCRIPTION (Email + Mot de passe uniquement)
+router.post('/register', async (req, res) => {
+  const { email, password } = req.body;
+
+  if (!email || !password) {
+    return res.status(400).json({ success: false, message: 'Email et mot de passe requis.' });
+  }
+
+  try {
+    // 1. Vérifier si l'utilisateur existe déjà
+    let { data: existingUser } = await supabase
+      .from('users')
+      .select('*')
+      .eq('email', email)
+      .maybeSingle();
+
+    if (existingUser) {
+      return res.status(400).json({ success: false, message: 'Cet email est déjà utilisé.' });
+    }
+
+    // 2. Hacher le mot de passe
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
+
+    // 3. Générer un faux numéro de téléphone temporaire (basé sur le timestamp)
+    // Cela évite l'erreur de contrainte d'unicité et sera modifié plus tard dans le profil
+    const tempPhone = `+24200${Date.now().toString().slice(-7)}`;
+
+    // 4. Créer l'utilisateur dans Supabase
+    const { data: newUser, error: insertError } = await supabase
+      .from('users')
+      .insert([
+        {
+          full_name: email.split('@')[0],
+          email,
+          password_hash: hashedPassword,
+          role: 'LANDLORD',
+          phone_number: tempPhone // Numéro temporaire unique
+        }
+      ])
+      .select()
+      .single();
+
+    if (insertError) {
+      console.error("Erreur Supabase :", insertError); // Affiche l'erreur dans la console
+      return res.status(500).json({ 
+        success: false, 
+        message: 'Erreur création utilisateur', 
+        details: insertError.message 
+      });
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: 'Compte propriétaire créé avec succès',
+      user: newUser
+    });
+
+  } catch (err) {
+    console.error("Erreur Serveur :", err);
+    return res.status(500).json({ success: false, message: 'Erreur serveur', details: err.message });
+  }
+});
+
+// Ajoute ceci juste en dessous de la route /register dans auth.js
+router.post('/login', async (req, res) => {
+  const { email, password } = req.body;
+
+  try {
+    // 1. Trouver l'utilisateur
+    const { data: user, error } = await supabase
+      .from('users')
+      .select('*')
+      .eq('email', email)
+      .maybeSingle();
+
+    if (!user || error) {
+      return res.status(401).json({ success: false, message: 'Email ou mot de passe incorrect.' });
+    }
+
+    // 2. Vérifier le mot de passe
+    const validPassword = await bcrypt.compare(password, user.password_hash);
+    if (!validPassword) {
+      return res.status(401).json({ success: false, message: 'Email ou mot de passe incorrect.' });
+    }
+
+    // 3. Générer le Token JWT
+    const token = jwt.sign(
+      { userId: user.id, email: user.full_name, role: user.role },
+      process.env.JWT_SECRET || 'secret_temporaire',
+      { expiresIn: '7d' }
+    );
+
+    return res.json({ success: true, token, user });
+
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'Erreur serveur', details: err.message });
   }
 });
 
