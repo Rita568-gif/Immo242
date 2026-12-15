@@ -8,7 +8,7 @@ import '../models/property.dart';
 import '../theme.dart';
 import 'login_screen.dart';
 
-/// Écran d'accueil présentant la liste des biens immobiliers.
+/// Écran d'accueil présentant la liste filtrable des biens immobiliers.
 /// - L'image et le prix restent visibles.
 /// - Les informations sensibles (titre, localisation, contact) sont floutées
 ///   tant que le bien n'a pas été débloqué via la modale de paiement (1 %).
@@ -21,7 +21,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   // ===========================================================================
-  // ÉTAT DE L'ÉCRAN ET DONNÉES
+  // ÉTAT DE L'ÉCRAN, FILTRES ET DONNÉES
   // ===========================================================================
 
   // Identifiants des biens déjà débloqués par l'utilisateur
@@ -32,6 +32,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // Générateur aléatoire utilisé pour simuler la création d'un code PIN à 4 chiffres
   final Random _random = Random();
+
+  // Critères de recherche / filtrage actifs
+  String _selectedCity = 'Toutes';
+  String _selectedType = 'Tous';
+  double? _maxBudget;
+  final TextEditingController _budgetController = TextEditingController();
+
+  // Options proposées dans les filtres
+  final List<String> _cities = const ['Toutes', 'Brazzaville', 'Pointe-Noire'];
+  final List<String> _propertyTypes = const ['Tous', 'APARTMENT', 'HOUSE', 'STUDIO'];
 
   // Données fictives (mocks) pour tester l'interface avant le branchement API
   final List<Property> _properties = [
@@ -66,6 +76,53 @@ class _HomeScreenState extends State<HomeScreen> {
       imageUrl: 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=500&q=80',
     ),
   ];
+
+  /// Retourne la liste des biens correspondant aux filtres actifs.
+  List<Property> get _filteredProperties {
+    return _properties.where((property) {
+      final matchesCity =
+          _selectedCity == 'Toutes' ||
+          property.city.toLowerCase() == _selectedCity.toLowerCase();
+
+      final matchesType =
+          _selectedType == 'Tous' ||
+          property.propertyType.toLowerCase() == _selectedType.toLowerCase();
+
+      final matchesBudget =
+          _maxBudget == null || property.price <= _maxBudget!;
+
+      return matchesCity && matchesType && matchesBudget;
+    }).toList();
+  }
+
+  /// Met à jour le budget maximum à partir du champ texte.
+  void _onBudgetChanged(String value) {
+    final cleaned = value.replaceAll(' ', '').trim();
+    setState(() {
+      if (cleaned.isEmpty) {
+        _maxBudget = null;
+      } else {
+        _maxBudget = double.tryParse(cleaned);
+      }
+    });
+  }
+
+  /// Réinitialise tous les filtres de recherche.
+  void _resetFilters() {
+    _budgetController.clear();
+    setState(() {
+      _selectedCity = 'Toutes';
+      _selectedType = 'Tous';
+      _maxBudget = null;
+    });
+  }
+
+  @override
+  void dispose() {
+    // Libération du contrôleur du champ budget à la destruction de l'écran
+    _budgetController.dispose();
+    super.dispose();
+  }
 
   // ===========================================================================
   // LOGIQUE MÉTIER : PAIEMENT (1 %) ET GÉNÉRATION DU CODE PIN
@@ -325,8 +382,131 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ===========================================================================
-  // COMPOSANTS D'AFFICHAGE (FLOUTAGE & CARTE DE BIEN)
+  // COMPOSANTS D'AFFICHAGE (FILTRES, FLOUTAGE & CARTE DE BIEN)
   // ===========================================================================
+
+  /// Barre compacte de filtres respectant la charte Immo242 :
+  /// ville, budget maximum et type de bien.
+  Widget _buildFilterBar() {
+    final hasActiveFilter =
+        _selectedCity != 'Toutes' ||
+        _selectedType != 'Tous' ||
+        _maxBudget != null;
+
+    return Container(
+      color: AppColors.card,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Ligne 1 : Filtre par ville
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: _cities.map((city) {
+                final isSelected = _selectedCity == city;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(city),
+                    selected: isSelected,
+                    backgroundColor: AppColors.background,
+                    selectedColor: const Color(0xFFF0F9FF),
+                    checkmarkColor: AppColors.primary,
+                    labelStyle: TextStyle(
+                      color: isSelected ? AppColors.primary : AppColors.textMain,
+                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                    ),
+                    side: BorderSide(
+                      color: isSelected ? AppColors.primary : const Color(0xFFE2E8F0),
+                    ),
+                    onSelected: (_) {
+                      setState(() => _selectedCity = city);
+                    },
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          // Ligne 2 : Budget max + bouton réinitialiser
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _budgetController,
+                  keyboardType: TextInputType.number,
+                  onChanged: _onBudgetChanged,
+                  style: const TextStyle(color: AppColors.textMain),
+                  decoration: InputDecoration(
+                    hintText: 'Budget max (FCFA)',
+                    hintStyle: const TextStyle(color: AppColors.textMuted),
+                    isDense: true,
+                    prefixIcon: const Icon(
+                      Icons.payments_outlined,
+                      size: 18,
+                      color: AppColors.primary,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+                    ),
+                  ),
+                ),
+              ),
+              if (hasActiveFilter) ...[
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  onPressed: _resetFilters,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.primary,
+                  ),
+                  icon: const Icon(Icons.clear, size: 16),
+                  label: const Text('Réinitialiser'),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+
+          // Ligne 3 : Filtre par type de bien
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: _propertyTypes.map((type) {
+                final isSelected = _selectedType == type;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(type),
+                    selected: isSelected,
+                    backgroundColor: AppColors.background,
+                    selectedColor: const Color(0xFFF0F9FF),
+                    checkmarkColor: AppColors.primary,
+                    labelStyle: TextStyle(
+                      color: isSelected ? AppColors.primary : AppColors.textMain,
+                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                    ),
+                    side: BorderSide(
+                      color: isSelected ? AppColors.primary : const Color(0xFFE2E8F0),
+                    ),
+                    onSelected: (_) {
+                      setState(() => _selectedType = type);
+                    },
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   /// Affiche un texte net si [isUnlocked] est vrai, ou flouté sinon.
   Widget _blurText(
@@ -356,6 +536,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final visibleProperties = _filteredProperties;
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -380,15 +562,46 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      body: ListView.builder(
-        padding: const EdgeInsets.all(16),
-        itemCount: _properties.length,
-        itemBuilder: (context, index) {
-          final property = _properties[index];
-          final isUnlocked = _unlockedPropertyIds.contains(property.id);
-          final pin = _propertyPins[property.id];
-          return _buildPropertyCard(property, isUnlocked: isUnlocked, pin: pin);
-        },
+      body: Column(
+        children: [
+          _buildFilterBar(),
+          Expanded(
+            child: visibleProperties.isEmpty
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Aucun bien ne correspond à ces filtres.',
+                          style: TextStyle(color: AppColors.textMuted),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: _resetFilters,
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.primary,
+                          ),
+                          child: const Text('Réinitialiser les filtres'),
+                        ),
+                      ],
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: visibleProperties.length,
+                    itemBuilder: (context, index) {
+                      final property = visibleProperties[index];
+                      final isUnlocked = _unlockedPropertyIds.contains(property.id);
+                      final pin = _propertyPins[property.id];
+                      return _buildPropertyCard(
+                        property,
+                        isUnlocked: isUnlocked,
+                        pin: pin,
+                      );
+                    },
+                  ),
+          ),
+        ],
       ),
     );
   }
