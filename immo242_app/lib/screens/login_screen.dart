@@ -4,10 +4,9 @@ import 'dart:convert'; // Ajouté pour le JSON
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http; // Ajouté pour les requêtes
 
+import '../services/api.dart';
 import '../theme.dart';
 import 'owner_dashboard_screen.dart';
-
-const String backendUrl = 'http://192.168.0.107:3000';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -75,7 +74,10 @@ class _LoginScreenState extends State<LoginScreen> {
         if (!mounted) return;
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (context) => const OwnerDashboardScreen()),
+          MaterialPageRoute(
+            builder: (context) =>
+                OwnerDashboardScreen(token: data['token'] as String),
+          ),
         );
       } else {
         _afficherErreur(data['message'] ?? 'Erreur de connexion');
@@ -84,7 +86,7 @@ class _LoginScreenState extends State<LoginScreen> {
       debugPrint('Erreur connexion API: $e');
       _afficherErreur('Impossible de contacter le serveur ($backendUrl)');
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -105,6 +107,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (response.statusCode == 201 && data['success'] == true) {
         _afficherSucces('Compte propriétaire créé avec succès !');
+        if (!mounted) return;
         setState(() {
           _isLogin = true; // Bascule sur l'onglet connexion
           _passwordController.clear();
@@ -117,17 +120,19 @@ class _LoginScreenState extends State<LoginScreen> {
       debugPrint('Erreur inscription API: $e');
       _afficherErreur('Impossible de contacter le serveur ($backendUrl)');
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   void _afficherErreur(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), backgroundColor: Colors.red),
     );
   }
 
   void _afficherSucces(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), backgroundColor: Colors.green),
     );
