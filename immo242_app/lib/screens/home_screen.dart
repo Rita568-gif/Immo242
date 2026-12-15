@@ -1,4 +1,5 @@
 // lib/screens/home_screen.dart
+import 'dart:math';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,10 @@ import '../models/property.dart';
 import '../theme.dart';
 import 'login_screen.dart';
 
+/// Écran d'accueil présentant la liste des biens immobiliers.
+/// - L'image et le prix restent visibles.
+/// - Les informations sensibles (titre, localisation, contact) sont floutées
+///   tant que le bien n'a pas été débloqué via la modale de paiement (1 %).
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -15,10 +20,20 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  // IDs des biens débloqués par l'utilisateur courant
+  // ===========================================================================
+  // ÉTAT DE L'ÉCRAN ET DONNÉES
+  // ===========================================================================
+
+  // Identifiants des biens déjà débloqués par l'utilisateur
   final Set<String> _unlockedPropertyIds = {};
 
-  // Liste de fausses données (Mocks) pour tester le design
+  // Code PIN à 4 chiffres généré pour chaque bien débloqué (clé = property.id)
+  final Map<String, String> _propertyPins = {};
+
+  // Générateur aléatoire utilisé pour simuler la création d'un code PIN à 4 chiffres
+  final Random _random = Random();
+
+  // Données fictives (mocks) pour tester l'interface avant le branchement API
   final List<Property> _properties = [
     Property(
       id: '1',
@@ -52,23 +67,280 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   ];
 
-  void _onUnlockPressed(Property property) {
-    // Point d'entrée futur : vérifier connexion / OTP +242 / paiement Mobile Money
-    setState(() {
-      _unlockedPropertyIds.add(property.id);
-    });
+  // ===========================================================================
+  // LOGIQUE MÉTIER : PAIEMENT (1 %) ET GÉNÉRATION DU CODE PIN
+  // ===========================================================================
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Informations débloquées pour : ${property.title}'),
-        duration: const Duration(seconds: 2),
-      ),
-    );
+  /// Génère un code PIN aléatoire compris entre 1000 et 9999.
+  String _generatePinCode() {
+    return (1000 + _random.nextInt(9000)).toString();
   }
 
-  Widget _blurText(String text, {required bool isUnlocked, required TextStyle style}) {
+  /// Ouvre la modale de paiement (1 % du prix) pour débloquer un bien
+  /// et afficher son code PIN de visite.
+  Future<void> _onUnlockPressed(Property property) async {
+    // Calcul des frais de déblocage : 1 % du prix du bien
+    final feeXaf = (property.price * 0.01).round();
+
+    // État local de la modale
+    String selectedProvider = 'MTN_MOMO';
+    final phoneController = TextEditingController(text: '+242 06 ');
+    bool isPaying = false;
+    String? generatedPin;
+    String? errorMessage;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (modalContext) {
+        // StatefulBuilder permet de rafraîchir uniquement l'intérieur de la modale
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            /// Valide le numéro, simule le paiement puis enregistre le déblocage.
+            Future<void> confirmPayment() async {
+              final phone = phoneController.text.trim();
+
+              // Vérification minimale du format du numéro de téléphone
+              if (phone.length < 8) {
+                setModalState(() {
+                  errorMessage = 'Entre un numéro valide (+242...).';
+                });
+                return;
+              }
+
+              // Passage en état de chargement pendant le traitement
+              setModalState(() {
+                isPaying = true;
+                errorMessage = null;
+              });
+
+              // Simulation d'une requête réseau / Push USSD (à remplacer par l'API)
+              await Future.delayed(const Duration(seconds: 1));
+              final pin = _generatePinCode();
+
+              // Vérifie que l'écran est toujours monté avant de modifier son état
+              if (!mounted) return;
+              setState(() {
+                _unlockedPropertyIds.add(property.id);
+                _propertyPins[property.id] = pin;
+              });
+
+              // Affiche l'écran de confirmation avec le code PIN dans la modale
+              setModalState(() {
+                isPaying = false;
+                generatedPin = pin;
+              });
+            }
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                20,
+                20,
+                MediaQuery.of(context).viewInsets.bottom + 24,
+              ),
+              child: generatedPin == null
+                  // Vue 1 : Formulaire de paiement (1 %)
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Débloquer la visite (1 %)',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textMain,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Frais de déblocage : $feeXaf FCFA',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Sélection de l'opérateur Mobile Money
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ChoiceChip(
+                                label: const Text('MTN MoMo'),
+                                selected: selectedProvider == 'MTN_MOMO',
+                                onSelected: isPaying
+                                    ? null
+                                    : (_) => setModalState(
+                                          () => selectedProvider = 'MTN_MOMO',
+                                        ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: ChoiceChip(
+                                label: const Text('Airtel Money'),
+                                selected: selectedProvider == 'AIRTEL_MONEY',
+                                onSelected: isPaying
+                                    ? null
+                                    : (_) => setModalState(
+                                          () => selectedProvider = 'AIRTEL_MONEY',
+                                        ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Champ de saisie du numéro Mobile Money
+                        TextField(
+                          controller: phoneController,
+                          keyboardType: TextInputType.phone,
+                          enabled: !isPaying,
+                          decoration: const InputDecoration(
+                            labelText: 'Numéro Mobile Money',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+
+                        // Message d'erreur si le numéro est invalide
+                        if (errorMessage != null) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            errorMessage!,
+                            style: const TextStyle(color: Colors.red, fontSize: 12),
+                          ),
+                        ],
+                        const SizedBox(height: 16),
+
+                        // Bouton de validation du paiement
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: isPaying ? null : confirmPayment,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            child: isPaying
+                                ? const SizedBox(
+                                    height: 18,
+                                    width: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : Text('Payer $feeXaf FCFA'),
+                          ),
+                        ),
+                      ],
+                    )
+                  // Vue 2 : Confirmation et affichage du code PIN généré
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.check_circle,
+                          color: Color(0xFF16A34A),
+                          size: 44,
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          'Paiement validé — Code PIN de visite',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textMain,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+
+                        // Encadré mettant en valeur le code PIN à 4 chiffres
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 14,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF0F9FF),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AppColors.primary),
+                          ),
+                          child: Text(
+                            generatedPin!,
+                            style: const TextStyle(
+                              fontSize: 28,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 8,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          'Présente ce code PIN au propriétaire sur place.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: AppColors.textMuted, fontSize: 13),
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Bouton de fermeture de la modale
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: () => Navigator.pop(modalContext),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            child: const Text('Fermer'),
+                          ),
+                        ),
+                      ],
+                    ),
+            );
+          },
+        );
+      },
+    );
+
+    // Libération propre du contrôleur après fermeture de la modale
+    phoneController.dispose();
+  }
+
+  // ===========================================================================
+  // COMPOSANTS D'AFFICHAGE (FLOUTAGE & CARTE DE BIEN)
+  // ===========================================================================
+
+  /// Affiche un texte net si [isUnlocked] est vrai, ou flouté sinon.
+  Widget _blurText(
+    String text, {
+    required bool isUnlocked,
+    required TextStyle style,
+  }) {
     if (isUnlocked) {
-      return Text(text, style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
+      return Text(
+        text,
+        style: style,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
     }
 
     return ImageFiltered(
@@ -95,6 +367,7 @@ class _HomeScreenState extends State<HomeScreen> {
         foregroundColor: AppColors.primary,
         elevation: 0,
         actions: [
+          // Accès rapide vers l'écran de connexion
           IconButton(
             icon: const Icon(Icons.login, color: AppColors.primary),
             tooltip: 'Se connecter',
@@ -113,13 +386,19 @@ class _HomeScreenState extends State<HomeScreen> {
         itemBuilder: (context, index) {
           final property = _properties[index];
           final isUnlocked = _unlockedPropertyIds.contains(property.id);
-          return _buildPropertyCard(property, isUnlocked: isUnlocked);
+          final pin = _propertyPins[property.id];
+          return _buildPropertyCard(property, isUnlocked: isUnlocked, pin: pin);
         },
       ),
     );
   }
 
-  Widget _buildPropertyCard(Property property, {required bool isUnlocked}) {
+  /// Construit la carte complète d'un bien immobilier.
+  Widget _buildPropertyCard(
+    Property property, {
+    required bool isUnlocked,
+    String? pin,
+  }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
       decoration: BoxDecoration(
@@ -136,7 +415,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Image nette de l'annonce + bouton "Débloquer" par-dessus
+          // 1. Image nette du bien + bouton "Débloquer" tant qu'il est verrouillé
           ClipRRect(
             borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
             child: SizedBox(
@@ -179,12 +458,14 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
+
+          // 2. Informations du bien
           Padding(
             padding: const EdgeInsets.all(16.0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Titre/Nom (flouté si verrouillé) et Prix (toujours visible)
+                // Titre (flouté avant déblocage) et Prix (toujours visible)
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -211,7 +492,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                // Localisation (floutée si verrouillé) et type
+
+                // Quartier / ville (floutés avant déblocage) et type de bien
                 Row(
                   children: [
                     const Icon(
@@ -235,7 +517,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                // Coordonnées du propriétaire (floutées avant déblocage)
+
+                // Contact propriétaire et rappel du code PIN une fois débloqué
                 Row(
                   children: [
                     const Icon(
@@ -246,9 +529,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: isUnlocked
-                          ? const Text(
-                              'Contact propriétaire débloqué',
-                              style: TextStyle(
+                          ? Text(
+                              pin != null
+                                  ? 'Contact débloqué • PIN: $pin'
+                                  : 'Contact débloqué',
+                              style: const TextStyle(
                                 fontSize: 13,
                                 color: AppColors.textMain,
                               ),
@@ -267,7 +552,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 14),
-                // Compteur de visites et bouton de détail
+
+                // Compteur de visites et bouton d'action principal
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -291,7 +577,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ElevatedButton(
                       onPressed: isUnlocked
                           ? () {
-                              // Ouvrir la page détail complète une fois débloqué
+                              // À relier plus tard à l'écran de détail complet du bien
                             }
                           : () => _onUnlockPressed(property),
                       style: ElevatedButton.styleFrom(
