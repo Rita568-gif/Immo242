@@ -136,7 +136,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Image de l'annonce floutée si non débloquée + bouton "Débloquer"
+          // Image nette de l'annonce + bouton "Débloquer" par-dessus
           ClipRRect(
             borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
             child: SizedBox(
@@ -145,42 +145,36 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  ImageFiltered(
-                    imageFilter: ImageFilter.blur(
-                      sigmaX: isUnlocked ? 0 : 8,
-                      sigmaY: isUnlocked ? 0 : 8,
-                    ),
-                    child: Image.network(
-                      property.imageUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
-                        color: Colors.grey.shade200,
-                        alignment: Alignment.center,
-                        child: const Icon(Icons.home_work_outlined, size: 40),
-                      ),
+                  Image.network(
+                    property.imageUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(
+                      color: Colors.grey.shade200,
+                      alignment: Alignment.center,
+                      child: const Icon(Icons.home_work_outlined, size: 40),
                     ),
                   ),
-                  if (!isUnlocked) ...[
-                    Container(color: Colors.black.withValues(alpha: 0.22)),
-                    Center(
+                  if (!isUnlocked)
+                    Positioned(
+                      right: 12,
+                      bottom: 12,
                       child: ElevatedButton.icon(
                         onPressed: () => _onUnlockPressed(property),
-                        icon: const Icon(Icons.lock_open, size: 18),
+                        icon: const Icon(Icons.lock_open, size: 16),
                         label: const Text('Débloquer'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.primary,
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 12,
+                            horizontal: 14,
+                            vertical: 8,
                           ),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(8),
                           ),
                         ),
                       ),
                     ),
-                  ],
                 ],
               ),
             ),
@@ -241,7 +235,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                // Coordonnées du propriétaire (masquées ou floutées avant déblocage)
+                // Coordonnées du propriétaire (floutées avant déblocage)
                 Row(
                   children: [
                     const Icon(
@@ -253,7 +247,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     Expanded(
                       child: isUnlocked
                           ? const Text(
-                              'Contact propriétaire disponible après validation',
+                              'Contact propriétaire débloqué',
                               style: TextStyle(
                                 fontSize: 13,
                                 color: AppColors.textMain,
