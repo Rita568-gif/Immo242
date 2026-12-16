@@ -4,7 +4,10 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "check": "node --check server.js && node --check route/auth.js && node --check route/properties.js && node --check db/supabase.js",
+    "test": "npm run check"
   },
   "keywords": [],
   "author": "",

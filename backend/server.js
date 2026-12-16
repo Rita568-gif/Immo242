@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import authRoutes from './route/auth.js';
+import propertyRoutes from './route/properties.js';
 
 dotenv.config();
 
@@ -18,6 +19,7 @@ app.get('/', (req, res) => {
 
 // Routes d'authentification (+242 + OTP)
 app.use('/auth', authRoutes);
+app.use('/properties', propertyRoutes);
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Serveur Immo242 démarré sur http://0.0.0.0:${PORT}`);

@@ -4,6 +4,17 @@ import bcrypt from 'bcrypt';
 import { supabase } from '../db/supabase.js';
 
 const router = express.Router();
+const jwtSecret = process.env.JWT_SECRET;
+
+if (!jwtSecret) {
+  throw new Error('JWT_SECRET est requis dans backend/.env');
+}
+
+function publicUser(user) {
+  if (!user) return user;
+  const { password_hash: _passwordHash, ...safeUser } = user;
+  return safeUser;
+}
 
 // Stockage temporaire en mémoire pour le MVP (OTP valide 5 min)
 const otpStore = new Map();
@@ -104,14 +115,14 @@ router.post('/verify', async (req, res) => {
 
     const token = jwt.sign(
       { userId: user.id, phone_number: phone, role: user.role || 'TENANT' },
-      process.env.JWT_SECRET,
+      jwtSecret,
       { expiresIn: '7d' }
     );
 
     return res.json({
       success: true,
       token,
-      user
+      user: publicUser(user)
     });
   } catch (err) {
     return res.status(500).json({
@@ -124,7 +135,8 @@ router.post('/verify', async (req, res) => {
 
 // ROUTE D'INSCRIPTION (Email + Mot de passe uniquement)
 router.post('/register', async (req, res) => {
-  const { email, password } = req.body;
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
 
   if (!email || !password) {
     return res.status(400).json({ success: false, message: 'Email et mot de passe requis.' });
@@ -132,11 +144,18 @@ router.post('/register', async (req, res) => {
 
   try {
     // 1. Vérifier si l'utilisateur existe déjà
-    let { data: existingUser } = await supabase
+    const { data: existingUser, error: existingError } = await supabase
       .from('users')
-      .select('*')
+      .select('id')
       .eq('email', email)
       .maybeSingle();
+
+    if (existingError) {
+      return res.status(500).json({
+        success: false,
+        message: 'Erreur lors de la vérification de l\'email'
+      });
+    }
 
     if (existingUser) {
       return res.status(400).json({ success: false, message: 'Cet email est déjà utilisé.' });
@@ -148,7 +167,7 @@ router.post('/register', async (req, res) => {
 
     // 3. Générer un faux numéro de téléphone temporaire (basé sur le timestamp)
     // Cela évite l'erreur de contrainte d'unicité et sera modifié plus tard dans le profil
-    const tempPhone = `+24200${Date.now().toString().slice(-7)}`;
+    const tempPhone = `+24206${Date.now().toString().slice(-7)}`;
 
     // 4. Créer l'utilisateur dans Supabase
     const { data: newUser, error: insertError } = await supabase
@@ -177,7 +196,7 @@ router.post('/register', async (req, res) => {
     return res.status(201).json({
       success: true,
       message: 'Compte propriétaire créé avec succès',
-      user: newUser
+      user: publicUser(newUser)
     });
 
   } catch (err) {
@@ -188,7 +207,12 @@ router.post('/register', async (req, res) => {
 
 // Ajoute ceci juste en dessous de la route /register dans auth.js
 router.post('/login', async (req, res) => {
-  const { email, password } = req.body;
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+
+  if (!email || !password) {
+    return res.status(400).json({ success: false, message: 'Email et mot de passe requis.' });
+  }
 
   try {
     // 1. Trouver l'utilisateur
@@ -211,11 +235,11 @@ router.post('/login', async (req, res) => {
     // 3. Générer le Token JWT
     const token = jwt.sign(
       { userId: user.id, email: user.full_name, role: user.role },
-      process.env.JWT_SECRET || 'secret_temporaire',
+      jwtSecret,
       { expiresIn: '7d' }
     );
 
-    return res.json({ success: true, token, user });
+    return res.json({ success: true, token, user: publicUser(user) });
 
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Erreur serveur', details: err.message });

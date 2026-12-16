@@ -1,0 +1,106 @@
+import 'package:flutter/material.dart';
+import '../models/user_model.dart';
+import '../models/property_model.dart';
+import '../models/visit_unlock_model.dart';
+import '../services/admin_service.dart';
+
+class AdminProvider extends ChangeNotifier {
+  final AdminService _service = AdminService();
+
+  Map<String, int> stats = {};
+  List<UserModel> users = [];
+  List<PropertyModel> properties = [];
+  List<VisitUnlockModel> visits = [];
+  bool isLoading = false;
+  String? errorMessage;
+
+  Future<void> loadDashboard() async {
+    isLoading = true;
+    notifyListeners();
+    try {
+      stats = await _service.getDashboardStats();
+      users = await _service.getAllUsers();
+      properties = await _service.getAllProperties();
+      visits = await _service.getAllVisits();
+    } catch (e) {
+      errorMessage = e.toString();
+    }
+    isLoading = false;
+    notifyListeners();
+  }
+
+  Future<void> refreshUsers({String? roleFilter}) async {
+    users = await _service.getAllUsers(roleFilter: roleFilter);
+    notifyListeners();
+  }
+
+  Future<void> refreshProperties({String? statusFilter}) async {
+    properties = await _service.getAllProperties(statusFilter: statusFilter);
+    notifyListeners();
+  }
+
+  Future<void> refreshVisits({String? statusFilter}) async {
+    visits = await _service.getAllVisits(statusFilter: statusFilter);
+    notifyListeners();
+  }
+
+  Future<void> verifyLandlord(String userId) async {
+    await _service.verifyLandlord(userId);
+    await refreshUsers();
+  }
+
+  Future<void> updatePropertyStatus(String id, String status) async {
+    await _service.updatePropertyStatus(id, status);
+    await refreshProperties();
+  }
+
+  Future<void> deleteProperty(String id) async {
+    await _service.deleteProperty(id);
+    await refreshProperties();
+  }
+
+  Future<void> deleteUser(String id) async {
+    await _service.deleteUser(id);
+    await refreshUsers();
+  }
+
+  Future<void> updateUserRole(String id, String role) async {
+    await _service.updateUserRole(id, role);
+    await refreshUsers();
+  }
+
+  // ===== ÉTAT REMBOURSEMENTS =====
+List<VisitUnlockModel> refundEligibleVisits = [];
+List<VisitUnlockModel> refundHistory = [];
+int expiredCount = 0;
+
+Future<void> loadRefundData() async {
+  try {
+    expiredCount = await _service.countExpiredUnlocks();
+    refundEligibleVisits = await _service.getRefundEligibleVisits();
+    refundHistory = await _service.getRefundHistory();
+    notifyListeners();
+  } catch (e) {
+    errorMessage = e.toString();
+    notifyListeners();
+  }
+}
+
+Future<Map<String, dynamic>> processRefund(
+    String unlockId, String reference) async {
+  final result = await _service.processRefund(
+    unlockId,
+    refundReference: reference,
+  );
+  if (result['success'] == true) {
+    await loadRefundData();
+  }
+  return result;
+}
+
+Future<Map<String, dynamic>> extendPin(String unlockId) async {
+  final result = await _service.extendPin(unlockId);
+  await loadRefundData();
+  return result;
+}
+}

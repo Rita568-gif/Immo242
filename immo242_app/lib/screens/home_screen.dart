@@ -1,4 +1,5 @@
 // lib/screens/home_screen.dart
+import 'dart:math';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,10 @@ import '../models/property.dart';
 import '../theme.dart';
 import 'login_screen.dart';
 
+/// Écran d'accueil présentant la liste filtrable des biens immobiliers.
+/// - L'image et le prix restent visibles.
+/// - Les informations sensibles (titre, localisation, contact) sont floutées
+///   tant que le bien n'a pas été débloqué via la modale de paiement (1 %).
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -15,10 +20,35 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  // IDs des biens débloqués par l'utilisateur courant
+  // ===========================================================================
+  // ÉTAT DE L'ÉCRAN, FILTRES ET DONNÉES
+  // ===========================================================================
+
+  // Identifiants des biens déjà débloqués par l'utilisateur
   final Set<String> _unlockedPropertyIds = {};
 
-  // Liste de fausses données (Mocks) pour tester le design
+  // Code PIN à 4 chiffres généré pour chaque bien débloqué (clé = property.id)
+  final Map<String, String> _propertyPins = {};
+
+  // Générateur aléatoire utilisé pour simuler la création d'un code PIN à 4 chiffres
+  final Random _random = Random();
+
+  // Critères de recherche / filtrage actifs
+  String _selectedCity = 'Toutes';
+  String _selectedType = 'Tous';
+  double? _maxBudget;
+  final TextEditingController _budgetController = TextEditingController();
+
+  // Options proposées dans les filtres
+  final List<String> _cities = const ['Toutes', 'Brazzaville', 'Pointe-Noire'];
+  final List<String> _propertyTypes = const [
+    'Tous',
+    'APARTMENT',
+    'HOUSE',
+    'STUDIO',
+  ];
+
+  // Données fictives (mocks) pour tester l'interface avant le branchement API
   final List<Property> _properties = [
     Property(
       id: '1',
@@ -55,20 +85,458 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   ];
 
-  void _onUnlockPressed(Property property) {
-    // Point d'entrée futur : vérifier connexion / OTP +242 / paiement Mobile Money
-    setState(() {
-      _unlockedPropertyIds.add(property.id);
-    });
+  /// Retourne la liste des biens correspondant aux filtres actifs.
+  List<Property> get _filteredProperties {
+    return _properties.where((property) {
+      final matchesCity =
+          _selectedCity == 'Toutes' ||
+          property.city.toLowerCase() == _selectedCity.toLowerCase();
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Informations débloquées pour : ${property.title}'),
-        duration: const Duration(seconds: 2),
+      final matchesType =
+          _selectedType == 'Tous' ||
+          property.propertyType.toLowerCase() == _selectedType.toLowerCase();
+
+      final matchesBudget = _maxBudget == null || property.price <= _maxBudget!;
+
+      return matchesCity && matchesType && matchesBudget;
+    }).toList();
+  }
+
+  /// Met à jour le budget maximum à partir du champ texte.
+  void _onBudgetChanged(String value) {
+    final cleaned = value.replaceAll(' ', '').trim();
+    setState(() {
+      if (cleaned.isEmpty) {
+        _maxBudget = null;
+      } else {
+        _maxBudget = double.tryParse(cleaned);
+      }
+    });
+  }
+
+  /// Réinitialise tous les filtres de recherche.
+  void _resetFilters() {
+    _budgetController.clear();
+    setState(() {
+      _selectedCity = 'Toutes';
+      _selectedType = 'Tous';
+      _maxBudget = null;
+    });
+  }
+
+  @override
+  void dispose() {
+    // Libération du contrôleur du champ budget à la destruction de l'écran
+    _budgetController.dispose();
+    super.dispose();
+  }
+
+  // ===========================================================================
+  // LOGIQUE MÉTIER : PAIEMENT (1 %) ET GÉNÉRATION DU CODE PIN
+  // ===========================================================================
+
+  /// Génère un code PIN aléatoire compris entre 1000 et 9999.
+  String _generatePinCode() {
+    return (1000 + _random.nextInt(9000)).toString();
+  }
+
+  /// Ouvre la modale de paiement (1 % du prix) pour débloquer un bien
+  /// et afficher son code PIN de visite.
+  Future<void> _onUnlockPressed(Property property) async {
+    // Calcul des frais de déblocage : 1 % du prix du bien
+    final feeXaf = (property.price * 0.01).round();
+
+    // État local de la modale
+    String selectedProvider = 'MTN_MOMO';
+    final phoneController = TextEditingController(text: '+242 06 ');
+    bool isPaying = false;
+    String? generatedPin;
+    String? errorMessage;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (modalContext) {
+        // StatefulBuilder permet de rafraîchir uniquement l'intérieur de la modale
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            /// Valide le numéro, simule le paiement puis enregistre le déblocage.
+            Future<void> confirmPayment() async {
+              final phone = phoneController.text.trim();
+
+              // Vérification minimale du format du numéro de téléphone
+              if (phone.length < 8) {
+                setModalState(() {
+                  errorMessage = 'Entre un numéro valide (+242...).';
+                });
+                return;
+              }
+
+              // Passage en état de chargement pendant le traitement
+              setModalState(() {
+                isPaying = true;
+                errorMessage = null;
+              });
+
+              // Simulation d'une requête réseau / Push USSD (à remplacer par l'API)
+              await Future.delayed(const Duration(seconds: 1));
+              final pin = _generatePinCode();
+
+              // Vérifie que l'écran est toujours monté avant de modifier son état
+              if (!mounted) return;
+              setState(() {
+                _unlockedPropertyIds.add(property.id);
+                _propertyPins[property.id] = pin;
+              });
+
+              // Affiche l'écran de confirmation avec le code PIN dans la modale
+              setModalState(() {
+                isPaying = false;
+                generatedPin = pin;
+              });
+            }
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                20,
+                20,
+                MediaQuery.of(context).viewInsets.bottom + 24,
+              ),
+              child: generatedPin == null
+                  // Vue 1 : Formulaire de paiement (1 %)
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Débloquer la visite (1 %)',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textMain,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Frais de déblocage : $feeXaf FCFA',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Sélection de l'opérateur Mobile Money
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ChoiceChip(
+                                label: const Text('MTN MoMo'),
+                                selected: selectedProvider == 'MTN_MOMO',
+                                onSelected: isPaying
+                                    ? null
+                                    : (_) => setModalState(
+                                        () => selectedProvider = 'MTN_MOMO',
+                                      ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: ChoiceChip(
+                                label: const Text('Airtel Money'),
+                                selected: selectedProvider == 'AIRTEL_MONEY',
+                                onSelected: isPaying
+                                    ? null
+                                    : (_) => setModalState(
+                                        () => selectedProvider = 'AIRTEL_MONEY',
+                                      ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Champ de saisie du numéro Mobile Money
+                        TextField(
+                          controller: phoneController,
+                          keyboardType: TextInputType.phone,
+                          enabled: !isPaying,
+                          decoration: const InputDecoration(
+                            labelText: 'Numéro Mobile Money',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+
+                        // Message d'erreur si le numéro est invalide
+                        if (errorMessage != null) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            errorMessage!,
+                            style: const TextStyle(
+                              color: Colors.red,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 16),
+
+                        // Bouton de validation du paiement
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: isPaying ? null : confirmPayment,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            child: isPaying
+                                ? const SizedBox(
+                                    height: 18,
+                                    width: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : Text('Payer $feeXaf FCFA'),
+                          ),
+                        ),
+                      ],
+                    )
+                  // Vue 2 : Confirmation et affichage du code PIN généré
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.check_circle,
+                          color: Color(0xFF16A34A),
+                          size: 44,
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          'Paiement validé — Code PIN de visite',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textMain,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+
+                        // Encadré mettant en valeur le code PIN à 4 chiffres
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 14,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF0F9FF),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AppColors.primary),
+                          ),
+                          child: Text(
+                            generatedPin!,
+                            style: const TextStyle(
+                              fontSize: 28,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 8,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          'Présente ce code PIN au propriétaire sur place.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: AppColors.textMuted,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Bouton de fermeture de la modale
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: () => Navigator.pop(modalContext),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            child: const Text('Fermer'),
+                          ),
+                        ),
+                      ],
+                    ),
+            );
+          },
+        );
+      },
+    );
+
+    // Libération propre du contrôleur après fermeture de la modale
+    phoneController.dispose();
+  }
+
+  // ===========================================================================
+  // COMPOSANTS D'AFFICHAGE (FILTRES, FLOUTAGE & CARTE DE BIEN)
+  // ===========================================================================
+
+  /// Barre compacte de filtres respectant la charte Immo242 :
+  /// ville, budget maximum et type de bien.
+  Widget _buildFilterBar() {
+    final hasActiveFilter =
+        _selectedCity != 'Toutes' ||
+        _selectedType != 'Tous' ||
+        _maxBudget != null;
+
+    return Container(
+      color: AppColors.card,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Ligne 1 : Filtre par ville
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: _cities.map((city) {
+                final isSelected = _selectedCity == city;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(city),
+                    selected: isSelected,
+                    backgroundColor: AppColors.background,
+                    selectedColor: const Color(0xFFF0F9FF),
+                    checkmarkColor: AppColors.primary,
+                    labelStyle: TextStyle(
+                      color: isSelected
+                          ? AppColors.primary
+                          : AppColors.textMain,
+                      fontWeight: isSelected
+                          ? FontWeight.w600
+                          : FontWeight.normal,
+                    ),
+                    side: BorderSide(
+                      color: isSelected
+                          ? AppColors.primary
+                          : const Color(0xFFE2E8F0),
+                    ),
+                    onSelected: (_) {
+                      setState(() => _selectedCity = city);
+                    },
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          // Ligne 2 : Budget max + bouton réinitialiser
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _budgetController,
+                  keyboardType: TextInputType.number,
+                  onChanged: _onBudgetChanged,
+                  style: const TextStyle(color: AppColors.textMain),
+                  decoration: InputDecoration(
+                    hintText: 'Budget max (FCFA)',
+                    hintStyle: const TextStyle(color: AppColors.textMuted),
+                    isDense: true,
+                    prefixIcon: const Icon(
+                      Icons.payments_outlined,
+                      size: 18,
+                      color: AppColors.primary,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(
+                        color: AppColors.primary,
+                        width: 1.5,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (hasActiveFilter) ...[
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  onPressed: _resetFilters,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.primary,
+                  ),
+                  icon: const Icon(Icons.clear, size: 16),
+                  label: const Text('Réinitialiser'),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+
+          // Ligne 3 : Filtre par type de bien
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: _propertyTypes.map((type) {
+                final isSelected = _selectedType == type;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(type),
+                    selected: isSelected,
+                    backgroundColor: AppColors.background,
+                    selectedColor: const Color(0xFFF0F9FF),
+                    checkmarkColor: AppColors.primary,
+                    labelStyle: TextStyle(
+                      color: isSelected
+                          ? AppColors.primary
+                          : AppColors.textMain,
+                      fontWeight: isSelected
+                          ? FontWeight.w600
+                          : FontWeight.normal,
+                    ),
+                    side: BorderSide(
+                      color: isSelected
+                          ? AppColors.primary
+                          : const Color(0xFFE2E8F0),
+                    ),
+                    onSelected: (_) {
+                      setState(() => _selectedType = type);
+                    },
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ],
       ),
     );
   }
 
+  /// Affiche un texte net si [isUnlocked] est vrai, ou flouté sinon.
   Widget _blurText(
     String text, {
     required bool isUnlocked,
@@ -96,6 +564,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final visibleProperties = _filteredProperties;
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -107,6 +577,7 @@ class _HomeScreenState extends State<HomeScreen> {
         foregroundColor: AppColors.primary,
         elevation: 0,
         actions: [
+          // Accès rapide vers l'écran de connexion
           IconButton(
             icon: const Icon(Icons.login, color: AppColors.primary),
             tooltip: 'Se connecter',
@@ -119,19 +590,58 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      body: ListView.builder(
-        padding: const EdgeInsets.all(16),
-        itemCount: _properties.length,
-        itemBuilder: (context, index) {
-          final property = _properties[index];
-          final isUnlocked = _unlockedPropertyIds.contains(property.id);
-          return _buildPropertyCard(property, isUnlocked: isUnlocked);
-        },
+      body: Column(
+        children: [
+          _buildFilterBar(),
+          Expanded(
+            child: visibleProperties.isEmpty
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Aucun bien ne correspond à ces filtres.',
+                          style: TextStyle(color: AppColors.textMuted),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: _resetFilters,
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.primary,
+                          ),
+                          child: const Text('Réinitialiser les filtres'),
+                        ),
+                      ],
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: visibleProperties.length,
+                    itemBuilder: (context, index) {
+                      final property = visibleProperties[index];
+                      final isUnlocked = _unlockedPropertyIds.contains(
+                        property.id,
+                      );
+                      final pin = _propertyPins[property.id];
+                      return _buildPropertyCard(
+                        property,
+                        isUnlocked: isUnlocked,
+                        pin: pin,
+                      );
+                    },
+                  ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildPropertyCard(Property property, {required bool isUnlocked}) {
+  /// Construit la carte complète d'un bien immobilier.
+  Widget _buildPropertyCard(
+    Property property, {
+    required bool isUnlocked,
+    String? pin,
+  }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
       decoration: BoxDecoration(
@@ -148,7 +658,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Image de l'annonce floutée si non débloquée + bouton "Débloquer"
+          // 1. Image nette du bien + bouton "Débloquer" tant qu'il est verrouillé
           ClipRRect(
             borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
             child: SizedBox(
@@ -157,52 +667,48 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  ImageFiltered(
-                    imageFilter: ImageFilter.blur(
-                      sigmaX: isUnlocked ? 0 : 8,
-                      sigmaY: isUnlocked ? 0 : 8,
-                    ),
-                    child: Image.network(
-                      property.imageUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
-                        color: Colors.grey.shade200,
-                        alignment: Alignment.center,
-                        child: const Icon(Icons.home_work_outlined, size: 40),
-                      ),
+                  Image.network(
+                    property.imageUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(
+                      color: Colors.grey.shade200,
+                      alignment: Alignment.center,
+                      child: const Icon(Icons.home_work_outlined, size: 40),
                     ),
                   ),
-                  if (!isUnlocked) ...[
-                    Container(color: Colors.black.withValues(alpha: 0.22)),
-                    Center(
+                  if (!isUnlocked)
+                    Positioned(
+                      right: 12,
+                      bottom: 12,
                       child: ElevatedButton.icon(
                         onPressed: () => _onUnlockPressed(property),
-                        icon: const Icon(Icons.lock_open, size: 18),
+                        icon: const Icon(Icons.lock_open, size: 16),
                         label: const Text('Débloquer'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.primary,
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 12,
+                            horizontal: 14,
+                            vertical: 8,
                           ),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(8),
                           ),
                         ),
                       ),
                     ),
-                  ],
                 ],
               ),
             ),
           ),
+
+          // 2. Informations du bien
           Padding(
             padding: const EdgeInsets.all(16.0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Titre/Nom (flouté si verrouillé) et Prix (toujours visible)
+                // Titre (flouté avant déblocage) et Prix (toujours visible)
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -229,7 +735,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                // Localisation (floutée si verrouillé) et type
+
+                // Quartier / ville (floutés avant déblocage) et type de bien
                 Row(
                   children: [
                     const Icon(
@@ -253,7 +760,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                // Coordonnées du propriétaire (masquées ou floutées avant déblocage)
+
+                // Contact propriétaire et rappel du code PIN une fois débloqué
                 Row(
                   children: [
                     const Icon(
@@ -264,9 +772,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: isUnlocked
-                          ? const Text(
-                              'Contact propriétaire disponible après validation',
-                              style: TextStyle(
+                          ? Text(
+                              pin != null
+                                  ? 'Contact débloqué • PIN: $pin'
+                                  : 'Contact débloqué',
+                              style: const TextStyle(
                                 fontSize: 13,
                                 color: AppColors.textMain,
                               ),
@@ -285,7 +795,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 14),
-                // Compteur de visites et bouton de détail
+
+                // Compteur de visites et bouton d'action principal
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -309,7 +820,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ElevatedButton(
                       onPressed: isUnlocked
                           ? () {
-                              // Ouvrir la page détail complète une fois débloqué
+                              // À relier plus tard à l'écran de détail complet du bien
                             }
                           : () => _onUnlockPressed(property),
                       style: ElevatedButton.styleFrom(

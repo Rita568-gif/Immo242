@@ -12,7 +12,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:Immo242/main.dart';
+import 'package:immo242_app/main.dart';
 
 class _TestHttpClient implements HttpClient {
   @override
