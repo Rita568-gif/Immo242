@@ -1,1 +1,1 @@
-const String backendUrl = 'https://immo242-backend.onrender.com';
+const String backendUrl = 'https://immo242.onrender.com';
