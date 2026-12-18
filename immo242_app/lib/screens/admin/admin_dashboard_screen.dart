@@ -6,9 +6,12 @@ import 'admin_users_tab.dart';
 import 'admin_properties_tab.dart';
 import 'admin_visits_tab.dart';
 import 'admin_refunds_tab.dart';
+import 'admin_verifications_tab.dart';
 
 class AdminDashboardScreen extends StatelessWidget {
-  const AdminDashboardScreen({super.key});
+  final String token;
+
+  const AdminDashboardScreen({super.key, required this.token});
 
   // Tokens couleurs Immo242
   static const Color primary = Color(0xFF0284C7);
@@ -25,7 +28,7 @@ class AdminDashboardScreen extends StatelessWidget {
     return ChangeNotifierProvider(
       create: (_) => AdminProvider()..loadDashboard(),
       child: DefaultTabController(
-        length: 5,
+        length: 6,
         child: Scaffold(
           backgroundColor: bg,
           appBar: AppBar(
@@ -63,16 +66,21 @@ class AdminDashboardScreen extends StatelessWidget {
                   icon: Icon(Icons.currency_exchange),
                   text: 'Remboursements',
                 ),
+                Tab(
+                  icon: Icon(Icons.verified_user),
+                  text: 'Vérifications',
+                ),
               ],
             ),
           ),
-          body: const TabBarView(
+          body: TabBarView(
             children: [
               _DashboardTab(),
               AdminUsersTab(),
               AdminPropertiesTab(),
               AdminVisitsTab(),
               AdminRefundsTab(),
+              AdminVerificationsTab(token: token),
             ],
           ),
         ),

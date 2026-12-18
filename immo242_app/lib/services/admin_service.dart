@@ -4,7 +4,8 @@ import '../models/property_model.dart';
 import '../models/visit_unlock_model.dart';
 
 class AdminService {
-  final SupabaseClient _supabase = Supabase.instance.client;
+  // Client résolu à chaque appel : ne plante pas si Supabase n'est pas initialisé
+  SupabaseClient get _supabase => Supabase.instance.client;
 
   // ===== STATISTIQUES DASHBOARD =====
   Future<Map<String, int>> getDashboardStats() async {

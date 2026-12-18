@@ -4,6 +4,8 @@ import dotenv from 'dotenv';
 import authRoutes from './route/auth.js';
 import propertyRoutes from './route/properties.js';
 import certificationRoutes from './route/certifications.js';
+import userRoutes from './route/users.js';
+import visitRoutes from './route/visits.js';
 
 dotenv.config();
 
@@ -21,7 +23,9 @@ app.get('/', (req, res) => {
 // Routes d'authentification (+242 + OTP)
 app.use('/auth', authRoutes);
 app.use('/properties', propertyRoutes);
-app.use('/certifications', certificationRoutes);
+app.use('/', certificationRoutes); // /verification, /admin/verifications
+app.use('/', userRoutes); // /users/me
+app.use('/visits', visitRoutes);
 
 // Gestion des erreurs multer (fichier trop volumineux, format invalide...)
 app.use((err, req, res, next) => {

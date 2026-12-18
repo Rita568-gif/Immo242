@@ -6,7 +6,7 @@ import 'package:http/http.dart' as http; // Ajouté pour les requêtes
 
 import '../services/api.dart';
 import '../theme.dart';
-import 'admin_certifications_screen.dart';
+import 'admin/admin_dashboard_screen.dart';
 import 'owner_dashboard_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -79,7 +79,7 @@ class _LoginScreenState extends State<LoginScreen> {
           context,
           MaterialPageRoute(
             builder: (context) => role == 'ADMIN'
-                ? AdminCertificationsScreen(token: token)
+                ? AdminDashboardScreen(token: token)
                 : OwnerDashboardScreen(token: token),
           ),
         );

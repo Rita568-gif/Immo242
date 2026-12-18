@@ -1,237 +1,155 @@
 import express from 'express';
-import jwt from 'jsonwebtoken';
 import multer from 'multer';
+import path from 'path';
 import { supabase } from '../db/supabase.js';
-import { uploadImage, isAllowedImage } from '../lib/storage.js';
+import { uploadImage } from '../lib/storage.js';
+import { requireAuth, requireOwner } from '../middleware/auth.js';
 
 const router = express.Router();
-const jwtSecret = process.env.JWT_SECRET;
 
-if (!jwtSecret) {
-  throw new Error('JWT_SECRET est requis dans backend/.env');
-}
+const BUCKET = 'property-photos';
+const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
+const TYPES = ['APARTMENT', 'HOUSE', 'STUDIO', 'LAND', 'COMMERCIAL'];
+const LISTINGS = ['RENT', 'SALE'];
+const STATUSES = ['AVAILABLE', 'RENTED', 'ARCHIVED'];
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5 Mo par image
-  fileFilter: (req, file, cb) => {
-    if (isAllowedImage(file.mimetype)) {
-      cb(null, true);
-    } else {
-      const error = new Error('Format d’image non supporté (JPEG, PNG, WebP, GIF).');
-      error.statusCode = 400;
-      cb(error);
-    }
-  },
+  limits: { fileSize: 5 * 1024 * 1024, files: 5 },
 });
 
-const PROPERTY_FIELDS =
-  'id, title, description, price, neighborhood, city, property_type, listing_type, exact_address, latitude, longitude, visit_count, image_url, image_urls, is_archived';
+// Format attendu par Property.fromJson (Flutter)
+const toDto = (p) => ({
+  id: p.id,
+  title: p.title,
+  description: p.description,
+  price: Number(p.price),
+  neighborhood: p.neighborhood,
+  city: p.city,
+  propertyType: p.property_type,
+  listingType: p.listing_type,
+  status: p.status,
+  visitCount: p.visit_count ?? 0,
+  isVerified: p.is_verified,
+  images: p.images || [],
+  imageUrl: (p.images && p.images[0]) || '',
+});
 
-function requireOwner(req, res, next) {
-  const authorization = req.get('authorization') || '';
-  const token = authorization.startsWith('Bearer ')
-    ? authorization.slice(7)
-    : null;
-
-  if (!token) {
-    return res.status(401).json({
-      success: false,
-      message: 'Authentification requise.'
-    });
-  }
-
-  try {
-    const user = jwt.verify(
-      token,
-      jwtSecret
-    );
-
-    if (user.role !== 'LANDLORD' || typeof user.userId !== 'string') {
-      return res.status(403).json({
-        success: false,
-        message: 'Accès réservé aux propriétaires.'
-      });
-    }
-
-    req.ownerId = user.userId;
-    return next();
-  } catch {
-    return res.status(401).json({
-      success: false,
-      message: 'Session invalide. Veuillez vous reconnecter.'
-    });
-  }
-}
-
-router.use(requireOwner);
-
-router.get('/', async (req, res) => {
+// ---------- LISTE DES ANNONCES DU PROPRIÉTAIRE ----------
+router.get('/', requireAuth, requireOwner, async (req, res) => {
   const { data, error } = await supabase
-    .from('owner_properties')
-    .select(PROPERTY_FIELDS)
-    .eq('owner_id', req.ownerId)
+    .from('properties')
+    .select('*')
+    .eq('owner_id', req.user.id)
     .order('created_at', { ascending: false });
 
   if (error) {
-    console.error('Erreur lecture logements:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Impossible de charger les logements.'
-    });
+    console.error('GET /properties', error);
+    return res.status(500).json({ success: false, message: 'Impossible de charger les annonces.' });
   }
 
-  return res.json({ success: true, properties: data });
+  return res.json({ success: true, properties: (data || []).map(toDto) });
 });
 
-router.post('/', upload.array('images', 5), async (req, res) => {
-  const title = String(req.body?.title || '').trim();
-  const description = String(req.body?.description || '').trim() || null;
-  const neighborhood = String(req.body?.neighborhood || '').trim();
-  const city = String(req.body?.city || '').trim();
-  const propertyType = String(req.body?.propertyType || '').trim();
-  const listingType = String(req.body?.listingType || 'RENT').trim().toUpperCase();
-  const exactAddress = String(req.body?.exactAddress || '').trim() || null;
-  const imageUrl = String(req.body?.imageUrl || '').trim();
-  const price = Number(req.body?.price);
+// ---------- CRÉER UNE ANNONCE ----------
+router.post('/', requireAuth, requireOwner, upload.array('images', 5), async (req, res) => {
+  try {
+    const b = req.body;
+    const price = Number(b.price);
 
-  const latitude = req.body?.latitude === undefined || req.body?.latitude === ''
-    ? null
-    : Number(req.body.latitude);
-  const longitude = req.body?.longitude === undefined || req.body?.longitude === ''
-    ? null
-    : Number(req.body.longitude);
-
-  if (latitude !== null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) {
-    return res.status(400).json({ success: false, message: 'Latitude invalide.' });
-  }
-  if (longitude !== null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) {
-    return res.status(400).json({ success: false, message: 'Longitude invalide.' });
-  }
-  if (!['RENT', 'SALE'].includes(listingType)) {
-    return res.status(400).json({ success: false, message: 'Type d’annonce invalide (RENT ou SALE).' });
-  }
-
-  if (!title || !neighborhood || !city || !propertyType) {
-    return res.status(400).json({
-      success: false,
-      message: 'Tous les champs obligatoires doivent être renseignés.'
-    });
-  }
-
-  if (!Number.isFinite(price) || price <= 0) {
-    return res.status(400).json({
-      success: false,
-      message: 'Le loyer doit être un nombre supérieur à zéro.'
-    });
-  }
-
-  if (imageUrl) {
-    try {
-      const parsedImageUrl = new URL(imageUrl);
-      if (!['http:', 'https:'].includes(parsedImageUrl.protocol)) {
-        throw new Error('URL invalide');
-      }
-    } catch {
+    // Message précis au lieu du générique "champs obligatoires"
+    const missing = [];
+    if (!b.title?.trim()) missing.push('titre');
+    if (!(price > 0)) missing.push('prix');
+    if (!b.neighborhood?.trim()) missing.push('quartier');
+    if (!b.city?.trim()) missing.push('ville');
+    if (!TYPES.includes(b.propertyType)) missing.push('type de bien');
+    if (!b.exactAddress?.trim()) missing.push('adresse exacte');
+    if (!req.files?.length) missing.push('au moins une photo');
+    if (missing.length) {
       return res.status(400).json({
         success: false,
-        message: 'L’URL de la photo est invalide.'
+        message: `Champs manquants ou invalides : ${missing.join(', ')}.`,
       });
     }
-  }
+    const listingType = LISTINGS.includes(b.listingType) ? b.listingType : 'RENT';
 
-  const files = Array.isArray(req.files) ? req.files : [];
-  if (files.length === 0 && !imageUrl) {
-    return res.status(400).json({
-      success: false,
-      message: 'Veuillez ajouter au moins une photo du logement.'
-    });
-  }
-
-  try {
-    const imageUrls = [];
-    for (const file of files) {
-      const url = await uploadImage(
-        'property-images',
-        req.ownerId,
-        file.buffer,
-        file.mimetype
-      );
-      imageUrls.push(url);
+    for (const f of req.files) {
+      if (!MIME[path.extname(f.originalname).toLowerCase()]) {
+        return res.status(400).json({ success: false, message: 'Photos acceptées : JPG, PNG, WEBP.' });
+      }
     }
-    if (imageUrl) imageUrls.push(imageUrl);
 
-    const { data, error } = await supabase
-      .from('owner_properties')
-      .insert({
-        owner_id: req.ownerId,
-        title,
-        price,
-        neighborhood,
-        city,
-        property_type: propertyType,
-        description,
-        listing_type: listingType,
-        exact_address: exactAddress,
-        latitude,
-        longitude,
-        image_url: imageUrls[0] || null,
-        image_urls: imageUrls
-      })
-      .select(PROPERTY_FIELDS)
+    // contact_phone est NOT NULL : on le prend dans le profil du propriétaire
+    const { data: owner, error: ownerErr } = await supabase
+      .from('users')
+      .select('phone_number, is_identity_verified')
+      .eq('id', req.user.id)
       .single();
-
-    if (error) {
-      console.error('Erreur création logement:', error);
-      return res.status(500).json({
+    if (ownerErr) throw ownerErr;
+    const contactPhone = owner?.phone_number || b.contactPhone;
+    if (!contactPhone) {
+      return res.status(400).json({
         success: false,
-        message: 'Impossible d’enregistrer le logement.'
+        message: 'Numéro de téléphone manquant sur votre profil.',
       });
     }
 
-    return res.status(201).json({ success: true, property: data });
+    // Upload des photos -> URLs publiques (stockées dans images jsonb)
+    const urls = [];
+    for (const f of req.files) {
+      const ext = path.extname(f.originalname).toLowerCase();
+      const url = await uploadImage(BUCKET, req.user.id, f.buffer, MIME[ext]);
+      urls.push(url);
+    }
+
+    const row = {
+      owner_id: req.user.id,
+      title: b.title.trim(),
+      description: b.description?.trim() || null,
+      property_type: b.propertyType,
+      listing_type: listingType,
+      price,
+      neighborhood: b.neighborhood.trim(),
+      city: b.city.trim(),
+      exact_address: b.exactAddress.trim(),
+      contact_phone: contactPhone,
+      images: urls,
+      is_verified: owner?.is_identity_verified === true,
+    };
+    // GPS optionnel (EWKT accepté par PostGIS : POINT(longitude latitude))
+    const lat = parseFloat(b.latitude);
+    const lng = parseFloat(b.longitude);
+    if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+      row.location = `SRID=4326;POINT(${lng} ${lat})`;
+    }
+
+    const { data, error } = await supabase.from('properties').insert(row).select().single();
+    if (error) throw error;
+
+    res.status(201).json({ success: true, property: toDto(data) });
   } catch (err) {
-    console.error('Erreur upload logement:', err);
-    return res.status(500).json({
-      success: false,
-      message: err.message || 'Impossible d’enregistrer les photos.'
-    });
+    console.error('POST /properties', err);
+    res.status(500).json({ success: false, message: err.message || 'Enregistrement impossible.' });
   }
 });
 
-router.patch('/:id/archive', async (req, res) => {
-  const isArchived = req.body?.isArchived;
-  if (typeof isArchived !== 'boolean') {
-    return res.status(400).json({
-      success: false,
-      message: 'Le statut d’archivage est invalide.'
-    });
+// ---------- CHANGER LE STATUT : AVAILABLE | RENTED | ARCHIVED ----------
+router.patch('/:id/status', requireAuth, requireOwner, express.json(), async (req, res) => {
+  const { status } = req.body;
+  if (!STATUSES.includes(status)) {
+    return res.status(400).json({ success: false, message: 'Statut invalide.' });
   }
-
   const { data, error } = await supabase
-    .from('owner_properties')
-    .update({ is_archived: isArchived, updated_at: new Date().toISOString() })
+    .from('properties')
+    .update({ status, update_at: new Date().toISOString() }) // colonne "update_at" de ta table
     .eq('id', req.params.id)
-    .eq('owner_id', req.ownerId)
-    .select(PROPERTY_FIELDS)
+    .eq('owner_id', req.user.id) // un propriétaire ne modifie que ses biens
+    .select()
     .maybeSingle();
-
-  if (error) {
-    console.error('Erreur archivage logement:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Impossible de modifier le statut du logement.'
-    });
-  }
-
-  if (!data) {
-    return res.status(404).json({
-      success: false,
-      message: 'Logement introuvable.'
-    });
-  }
-
-  return res.json({ success: true, property: data });
+  if (error) return res.status(500).json({ success: false, message: error.message });
+  if (!data) return res.status(404).json({ success: false, message: 'Annonce introuvable.' });
+  res.json({ success: true, property: toDto(data) });
 });
 
 export default router;

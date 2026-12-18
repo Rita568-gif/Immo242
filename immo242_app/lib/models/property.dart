@@ -43,10 +43,10 @@ class Property {
       price: (json['price'] as num).toDouble(),
       neighborhood: json['neighborhood'] as String,
       city: json['city'] as String,
-      propertyType: json['property_type'] as String,
+      propertyType: (json['property_type'] ?? json['propertyType']) as String,
       visitCount: (json['visitCount'] ?? json['visit_count'] ?? 0) as int,
-      imageUrl: json['image_url'] as String? ?? '',
-      imageUrls: (json['image_urls'] as List<dynamic>?)
+      imageUrl: (json['image_url'] ?? json['imageUrl']) as String? ?? '',
+      imageUrls: ((json['image_urls'] ?? json['images']) as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           const [],

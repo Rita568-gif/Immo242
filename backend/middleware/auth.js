@@ -6,6 +6,8 @@ if (!jwtSecret) {
   throw new Error('JWT_SECRET est requis dans backend/.env');
 }
 
+// Vérifie le Bearer token et remplit req.user
+// req.user = { userId, id (alias), role, email, phone_number, ... }
 export function verifyToken(req, res, next) {
   const authorization = req.get('authorization') || '';
   const token = authorization.startsWith('Bearer ')
@@ -20,7 +22,8 @@ export function verifyToken(req, res, next) {
   }
 
   try {
-    req.user = jwt.verify(token, jwtSecret);
+    const payload = jwt.verify(token, jwtSecret);
+    req.user = { ...payload, id: payload.userId ?? payload.id };
     return next();
   } catch {
     return res.status(401).json({
@@ -29,6 +32,9 @@ export function verifyToken(req, res, next) {
     });
   }
 }
+
+// Alias utilisé par les routes : tout utilisateur authentifié
+export const requireAuth = verifyToken;
 
 export function requireRole(...roles) {
   return (req, res, next) => {
@@ -40,6 +46,28 @@ export function requireRole(...roles) {
     }
     return next();
   };
+}
+
+// Administrateur uniquement
+export function requireAdmin(req, res, next) {
+  if (!req.user || req.user.role !== 'ADMIN') {
+    return res.status(403).json({
+      success: false,
+      message: 'Accès réservé aux administrateurs.'
+    });
+  }
+  return next();
+}
+
+// Propriétaire uniquement
+export function requireOwner(req, res, next) {
+  if (!req.user || req.user.role !== 'LANDLORD') {
+    return res.status(403).json({
+      success: false,
+      message: 'Accès réservé aux propriétaires.'
+    });
+  }
+  return next();
 }
 
 export { jwtSecret };
