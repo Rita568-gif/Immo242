@@ -26,7 +26,7 @@ const upload = multer({
 });
 
 const PROPERTY_FIELDS =
-  'id, title, price, neighborhood, city, property_type, visit_count, image_url, image_urls, is_archived';
+  'id, title, description, price, neighborhood, city, property_type, listing_type, exact_address, latitude, longitude, visit_count, image_url, image_urls, is_archived';
 
 function requireOwner(req, res, next) {
   const authorization = req.get('authorization') || '';
@@ -86,11 +86,31 @@ router.get('/', async (req, res) => {
 
 router.post('/', upload.array('images', 5), async (req, res) => {
   const title = String(req.body?.title || '').trim();
+  const description = String(req.body?.description || '').trim() || null;
   const neighborhood = String(req.body?.neighborhood || '').trim();
   const city = String(req.body?.city || '').trim();
   const propertyType = String(req.body?.propertyType || '').trim();
+  const listingType = String(req.body?.listingType || 'RENT').trim().toUpperCase();
+  const exactAddress = String(req.body?.exactAddress || '').trim() || null;
   const imageUrl = String(req.body?.imageUrl || '').trim();
   const price = Number(req.body?.price);
+
+  const latitude = req.body?.latitude === undefined || req.body?.latitude === ''
+    ? null
+    : Number(req.body.latitude);
+  const longitude = req.body?.longitude === undefined || req.body?.longitude === ''
+    ? null
+    : Number(req.body.longitude);
+
+  if (latitude !== null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) {
+    return res.status(400).json({ success: false, message: 'Latitude invalide.' });
+  }
+  if (longitude !== null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) {
+    return res.status(400).json({ success: false, message: 'Longitude invalide.' });
+  }
+  if (!['RENT', 'SALE'].includes(listingType)) {
+    return res.status(400).json({ success: false, message: 'Type d’annonce invalide (RENT ou SALE).' });
+  }
 
   if (!title || !neighborhood || !city || !propertyType) {
     return res.status(400).json({
@@ -150,6 +170,11 @@ router.post('/', upload.array('images', 5), async (req, res) => {
         neighborhood,
         city,
         property_type: propertyType,
+        description,
+        listing_type: listingType,
+        exact_address: exactAddress,
+        latitude,
+        longitude,
         image_url: imageUrls[0] || null,
         image_urls: imageUrls
       })

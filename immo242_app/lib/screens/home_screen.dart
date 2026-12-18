@@ -59,7 +59,6 @@ class _HomeScreenState extends State<HomeScreen> {
       propertyType: 'APARTMENT',
       visitCount: 5,
       imageUrl: 'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=500&q=80',
-      isArchived: false,
     ),
     Property(
       id: '2',
@@ -70,7 +69,6 @@ class _HomeScreenState extends State<HomeScreen> {
       propertyType: 'HOUSE',
       visitCount: 12,
       imageUrl: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=500&q=80',
-      isArchived: false,
     ),
     Property(
       id: '3',
@@ -81,7 +79,6 @@ class _HomeScreenState extends State<HomeScreen> {
       propertyType: 'STUDIO',
       visitCount: 2,
       imageUrl: 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=500&q=80',
-      isArchived: false,
     ),
   ];
 

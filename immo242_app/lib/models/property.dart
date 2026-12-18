@@ -6,10 +6,17 @@ class Property {
   final String neighborhood;
   final String city;
   final String propertyType;
-  final int visitCount;
+  final int visitCount; // compteur public de visites
   final String imageUrl;
   final List<String> imageUrls;
-  final bool isArchived;
+  final String status; // 'AVAILABLE' | 'RENTED' | 'ARCHIVED'
+  final String listingType; // 'RENT' | 'SALE'
+  final String? description;
+  final String? exactAddress;
+  final double? latitude;
+  final double? longitude;
+
+  bool get isArchived => status == 'ARCHIVED';
 
   Property({
     required this.id,
@@ -21,7 +28,12 @@ class Property {
     required this.visitCount,
     required this.imageUrl,
     this.imageUrls = const [],
-    required this.isArchived,
+    this.status = 'AVAILABLE',
+    this.listingType = 'RENT',
+    this.description,
+    this.exactAddress,
+    this.latitude,
+    this.longitude,
   });
 
   factory Property.fromJson(Map<String, dynamic> json) {
@@ -32,13 +44,19 @@ class Property {
       neighborhood: json['neighborhood'] as String,
       city: json['city'] as String,
       propertyType: json['property_type'] as String,
-      visitCount: json['visit_count'] as int,
+      visitCount: (json['visitCount'] ?? json['visit_count'] ?? 0) as int,
       imageUrl: json['image_url'] as String? ?? '',
       imageUrls: (json['image_urls'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           const [],
-      isArchived: json['is_archived'] as bool,
+      status: json['status'] ??
+          ((json['is_archived'] == true) ? 'ARCHIVED' : 'AVAILABLE'),
+      listingType: json['listingType'] ?? json['listing_type'] ?? 'RENT',
+      description: json['description'] as String?,
+      exactAddress: (json['exactAddress'] ?? json['exact_address']) as String?,
+      latitude: (json['latitude'] as num?)?.toDouble(),
+      longitude: (json['longitude'] as num?)?.toDouble(),
     );
   }
 }

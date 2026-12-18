@@ -7,6 +7,14 @@
 alter table public.owner_properties
   add column if not exists image_urls jsonb not null default '[]'::jsonb;
 
+-- 1b. Champs supplémentaires du formulaire de publication
+alter table public.owner_properties
+  add column if not exists description text,
+  add column if not exists listing_type text not null default 'RENT',
+  add column if not exists exact_address text,
+  add column if not exists latitude double precision,
+  add column if not exists longitude double precision;
+
 -- 2. Demandes de certification des propriétaires
 create table if not exists public.certification_requests (
   id uuid primary key default gen_random_uuid(),
