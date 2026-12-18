@@ -1,7 +1,7 @@
 import express from 'express';
 import multer from 'multer';
 import { supabase } from '../db/supabase.js';
-import { uploadImage, isAllowedImage } from '../lib/storage.js';
+import { uploadFile, createSignedUrl, isAllowedImage } from '../lib/storage.js';
 import { verifyToken, requireRole } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -20,8 +20,14 @@ const uploadDocs = multer({
   },
 });
 
+const DOCS_BUCKET = 'certification-docs';
+
 const REQUEST_FIELDS =
   'id, owner_id, id_document_url, proof_of_residence_url, status, admin_note, created_at, reviewed_at';
+
+// Champs exposés au propriétaire : jamais les URLs des documents privés
+const OWNER_REQUEST_FIELDS =
+  'id, status, admin_note, created_at, reviewed_at';
 
 // POST /certifications — demande de certification (propriétaire)
 router.post(
@@ -61,20 +67,21 @@ router.post(
     }
 
     try {
-      const [idDocumentUrl, proofUrl] = await Promise.all([
-        uploadImage('certification-docs', ownerId, idDocument.buffer, idDocument.mimetype),
-        uploadImage('certification-docs', ownerId, proofOfResidence.buffer, proofOfResidence.mimetype),
+      // Bucket privé : on stocke le chemin de l'objet, pas une URL publique
+      const [idDocumentPath, proofPath] = await Promise.all([
+        uploadFile(DOCS_BUCKET, ownerId, idDocument.buffer, idDocument.mimetype),
+        uploadFile(DOCS_BUCKET, ownerId, proofOfResidence.buffer, proofOfResidence.mimetype),
       ]);
 
       const { data, error } = await supabase
         .from('certification_requests')
         .insert({
           owner_id: ownerId,
-          id_document_url: idDocumentUrl,
-          proof_of_residence_url: proofUrl,
+          id_document_url: idDocumentPath,
+          proof_of_residence_url: proofPath,
           status: 'PENDING',
         })
-        .select(REQUEST_FIELDS)
+        .select(OWNER_REQUEST_FIELDS)
         .single();
 
       if (error) {
@@ -100,7 +107,7 @@ router.post(
 router.get('/me', verifyToken, requireRole('LANDLORD'), async (req, res) => {
   const { data, error } = await supabase
     .from('certification_requests')
-    .select(REQUEST_FIELDS)
+    .select(OWNER_REQUEST_FIELDS)
     .eq('owner_id', String(req.user.userId))
     .order('created_at', { ascending: false })
     .limit(10);
@@ -149,6 +156,19 @@ router.get('/admin', verifyToken, requireRole('ADMIN'), async (req, res) => {
     ...r,
     owner: ownerMap.get(String(r.owner_id)) || null,
   }));
+
+  // Bucket privé : on remplace les chemins stockés par des URLs signées
+  // valables 1h, accessibles uniquement à l'admin authentifié.
+  await Promise.all(
+    requests.map(async (r) => {
+      for (const field of ['id_document_url', 'proof_of_residence_url']) {
+        const value = r[field];
+        if (typeof value === 'string' && value && !value.startsWith('http')) {
+          r[field] = await createSignedUrl(DOCS_BUCKET, value);
+        }
+      }
+    })
+  );
 
   return res.json({ success: true, requests });
 });

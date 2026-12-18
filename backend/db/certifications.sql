@@ -44,13 +44,21 @@ create index if not exists notifications_user_idx
 
 alter table public.notifications enable row level security;
 
--- 4. Buckets Supabase Storage (publics : les URLs sont servies sans auth)
+-- 4. Buckets Supabase Storage
+--    property-images : public (photos de logements visibles par tous)
+--    certification-docs : PRIVÉ (pièces d'identité, accès via URLs signées admin uniquement)
 insert into storage.buckets (id, name, public)
 values
   ('property-images', 'property-images', true),
-  ('certification-docs', 'certification-docs', true)
+  ('certification-docs', 'certification-docs', false)
 on conflict (id) do nothing;
+
+-- Si le bucket certification-docs existe déjà en public, le passer en privé :
+update storage.buckets
+set public = false
+where id = 'certification-docs';
 
 -- 5. Policies Storage : le backend utilise la service role key
 --    (bypass RLS), donc pas de policy supplémentaire nécessaire
---    pour l'upload. Lecture publique assurée par les buckets publics.
+--    pour l'upload. Le bucket certification-docs étant privé,
+--    personne ne peut lire les documents sans URL signée.
