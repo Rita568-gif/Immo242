@@ -3,8 +3,10 @@ name: Deploy Web to Vercel
 on:
   push:
     branches: [main]
-    paths:      
+    paths:
       - 'immo242_app/**'
+      - '.github/workflows/deploy-web.yml'
+  workflow_dispatch:
 
 jobs:
   deploy:
