@@ -3,6 +3,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import authRoutes from './route/auth.js';
 import propertyRoutes from './route/properties.js';
+import certificationRoutes from './route/certifications.js';
 
 dotenv.config();
 
@@ -20,6 +21,19 @@ app.get('/', (req, res) => {
 // Routes d'authentification (+242 + OTP)
 app.use('/auth', authRoutes);
 app.use('/properties', propertyRoutes);
+app.use('/certifications', certificationRoutes);
+
+// Gestion des erreurs multer (fichier trop volumineux, format invalide...)
+app.use((err, req, res, next) => {
+  if (err && err.name === 'MulterError') {
+    const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+    return res.status(status).json({ success: false, message: err.message });
+  }
+  if (err && err.statusCode === 400) {
+    return res.status(400).json({ success: false, message: err.message });
+  }
+  return next(err);
+});
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Serveur Immo242 démarré sur http://0.0.0.0:${PORT}`);

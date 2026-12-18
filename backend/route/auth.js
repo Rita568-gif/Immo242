@@ -2,6 +2,7 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
 import { supabase } from '../db/supabase.js';
+import { verifyToken, requireRole } from '../middleware/auth.js';
 
 const router = express.Router();
 const jwtSecret = process.env.JWT_SECRET;
@@ -244,6 +245,97 @@ router.post('/login', async (req, res) => {
   } catch (err) {
     return res.status(500).json({ success: false, message: 'Erreur serveur', details: err.message });
   }
+});
+
+// GET /auth/me — profil de l'utilisateur connecté
+router.get('/me', verifyToken, async (req, res) => {
+  const { data: user, error } = await supabase
+    .from('users')
+    .select('*')
+    .eq('id', req.user.userId)
+    .maybeSingle();
+
+  if (error || !user) {
+    return res.status(404).json({ success: false, message: 'Utilisateur introuvable.' });
+  }
+
+  return res.json({ success: true, user: publicUser(user) });
+});
+
+// PATCH /auth/me — modification du profil propriétaire
+router.patch('/me', verifyToken, requireRole('LANDLORD'), async (req, res) => {
+  const updates = {};
+
+  if (req.body?.full_name !== undefined) {
+    const fullName = String(req.body.full_name || '').trim();
+    if (!fullName) {
+      return res.status(400).json({ success: false, message: 'Le nom complet est requis.' });
+    }
+    updates.full_name = fullName;
+  }
+
+  if (req.body?.email !== undefined) {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      return res.status(400).json({ success: false, message: 'Adresse e-mail invalide.' });
+    }
+    const { data: existing } = await supabase
+      .from('users')
+      .select('id')
+      .eq('email', email)
+      .neq('id', req.user.userId)
+      .maybeSingle();
+    if (existing) {
+      return res.status(400).json({ success: false, message: 'Cet email est déjà utilisé.' });
+    }
+    updates.email = email;
+  }
+
+  if (req.body?.phone_number !== undefined) {
+    const phone = normalizeCongoPhone(req.body.phone_number);
+    if (!phone) {
+      return res.status(400).json({
+        success: false,
+        message: 'Numéro invalide. Utilisez le format +24206..., +24205... ou +24204...'
+      });
+    }
+    updates.phone_number = phone;
+  }
+
+  if (Object.keys(updates).length === 0) {
+    return res.status(400).json({ success: false, message: 'Aucune modification fournie.' });
+  }
+
+  const { data: user, error } = await supabase
+    .from('users')
+    .update(updates)
+    .eq('id', req.user.userId)
+    .select()
+    .single();
+
+  if (error) {
+    console.error('Erreur mise à jour profil:', error);
+    return res.status(500).json({ success: false, message: 'Impossible de mettre à jour le profil.' });
+  }
+
+  return res.json({ success: true, user: publicUser(user) });
+});
+
+// GET /auth/notifications — notifications de l'utilisateur connecté
+router.get('/notifications', verifyToken, async (req, res) => {
+  const { data, error } = await supabase
+    .from('notifications')
+    .select('*')
+    .eq('user_id', String(req.user.userId))
+    .order('created_at', { ascending: false })
+    .limit(30);
+
+  if (error) {
+    console.error('Erreur lecture notifications:', error);
+    return res.status(500).json({ success: false, message: 'Impossible de charger les notifications.' });
+  }
+
+  return res.json({ success: true, notifications: data || [] });
 });
 
 export default router;

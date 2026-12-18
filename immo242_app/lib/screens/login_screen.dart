@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http; // Ajouté pour les requêtes
 
 import '../services/api.dart';
 import '../theme.dart';
+import 'admin_certifications_screen.dart';
 import 'owner_dashboard_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -70,13 +71,16 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (response.statusCode == 200 && data['success'] == true) {
         _afficherSucces('Connexion réussie !');
-        // TODO: Sauvegarder le token JWT (data['token'])
         if (!mounted) return;
+        final token = data['token'] as String;
+        final user = data['user'] as Map<String, dynamic>?;
+        final role = user?['role'] as String?;
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
-            builder: (context) =>
-                OwnerDashboardScreen(token: data['token'] as String),
+            builder: (context) => role == 'ADMIN'
+                ? AdminCertificationsScreen(token: token)
+                : OwnerDashboardScreen(token: token),
           ),
         );
       } else {

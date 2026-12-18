@@ -8,6 +8,7 @@ class Property {
   final String propertyType;
   final int visitCount;
   final String imageUrl;
+  final List<String> imageUrls;
   final bool isArchived;
 
   Property({
@@ -19,6 +20,7 @@ class Property {
     required this.propertyType,
     required this.visitCount,
     required this.imageUrl,
+    this.imageUrls = const [],
     required this.isArchived,
   });
 
@@ -32,6 +34,10 @@ class Property {
       propertyType: json['property_type'] as String,
       visitCount: json['visit_count'] as int,
       imageUrl: json['image_url'] as String? ?? '',
+      imageUrls: (json['image_urls'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
       isArchived: json['is_archived'] as bool,
     );
   }
