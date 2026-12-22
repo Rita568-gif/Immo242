@@ -5,21 +5,34 @@ import '../models/visit_unlock_model.dart';
 import '../services/admin_service.dart';
 
 class AdminProvider extends ChangeNotifier {
-  final AdminService _service = AdminService();
+  AdminProvider({required String token}) : _service = AdminService(token: token);
+
+  final AdminService _service;
 
   Map<String, int> stats = {};
   List<UserModel> users = [];
   List<PropertyModel> properties = [];
   List<VisitUnlockModel> visits = [];
   bool isLoading = false;
+  bool usersLoading = false;
+  String? usersError;
   String? errorMessage;
 
   Future<void> loadDashboard() async {
     isLoading = true;
+    usersLoading = true;
+    usersError = null;
+    errorMessage = null;
     notifyListeners();
     try {
-      stats = await _service.getDashboardStats();
       users = await _service.getAllUsers();
+    } catch (e) {
+      usersError = e.toString();
+    } finally {
+      usersLoading = false;
+    }
+    try {
+      stats = await _service.getDashboardStats();
       properties = await _service.getAllProperties();
       visits = await _service.getAllVisits();
     } catch (e) {
@@ -30,8 +43,18 @@ class AdminProvider extends ChangeNotifier {
   }
 
   Future<void> refreshUsers({String? roleFilter}) async {
-    users = await _service.getAllUsers(roleFilter: roleFilter);
+    usersLoading = true;
+    usersError = null;
     notifyListeners();
+    try {
+      users = await _service.getAllUsers(roleFilter: roleFilter);
+    } catch (e) {
+      usersError = e.toString();
+      rethrow;
+    } finally {
+      usersLoading = false;
+      notifyListeners();
+    }
   }
 
   Future<void> refreshProperties({String? statusFilter}) async {

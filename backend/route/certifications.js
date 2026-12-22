@@ -6,7 +6,7 @@ import { requireAuth, requireAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
 
-const BUCKET = 'owner-documents'; // bucket PRIVÉ : URLs signées uniquement
+const BUCKET = 'certification-docs'; // bucket PRIVÉ : URLs signées uniquement
 const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
 
 const upload = multer({
@@ -17,7 +17,7 @@ const upload = multer({
 const toDto = (v) => ({
   id: v.id,
   status: v.status,
-  rejectionReason: v.rejection_reason,
+  rejectionReason: v.admin_note,
   createdAt: v.created_at,
 });
 
@@ -53,7 +53,7 @@ router.post(
       const ownerId = req.user.id;
 
       const { data: existing } = await supabase
-        .from('owner_verifications')
+        .from('certification_requests')
         .select('id,status')
         .eq('owner_id', ownerId)
         .in('status', ['PENDING', 'APPROVED'])
@@ -83,11 +83,11 @@ router.post(
       if (up2.error) throw up2.error;
 
       const { data, error } = await supabase
-        .from('owner_verifications')
+        .from('certification_requests')
         .insert({
           owner_id: ownerId,
-          id_card_path: idPath,
-          proof_of_residence_path: proofPath,
+          id_document_url: idPath,
+          proof_of_residence_url: proofPath,
         })
         .select()
         .single();
@@ -104,7 +104,7 @@ router.post(
 // ---------- PROPRIÉTAIRE : voir l’état de sa demande ----------
 router.get('/verification/me', requireAuth, async (req, res) => {
   const { data, error } = await supabase
-    .from('owner_verifications')
+    .from('certification_requests')
     .select('*')
     .eq('owner_id', req.user.id)
     .order('created_at', { ascending: false })
@@ -118,27 +118,42 @@ router.get('/verification/me', requireAuth, async (req, res) => {
 router.get('/admin/verifications', requireAuth, requireAdmin, async (req, res) => {
   const status = req.query.status || 'PENDING';
   const { data, error } = await supabase
-    .from('owner_verifications')
-    .select('*, owner:owner_id(full_name, phone_number)')
+    .from('certification_requests')
+    .select('*')
     .eq('status', status)
     .order('created_at', { ascending: true });
   if (error) return res.status(500).json({ success: false, message: error.message });
 
-  const items = await Promise.all(
-    (data || []).map(async (v) => {
-      const [idUrl, proofUrl] = await Promise.all([
-        supabase.storage.from(BUCKET).createSignedUrl(v.id_card_path, 600),
-        supabase.storage.from(BUCKET).createSignedUrl(v.proof_of_residence_path, 600),
-      ]);
-      return {
-        ...toDto(v),
-        ownerName: v.owner?.full_name,
-        ownerPhone: v.owner?.phone_number,
-        idCardUrl: idUrl.data?.signedUrl,
-        proofUrl: proofUrl.data?.signedUrl,
-      };
-    })
-  );
+  const ownerIds = [...new Set((data || []).map((item) => item.owner_id))];
+  const { data: owners, error: ownersError } = ownerIds.length
+    ? await supabase.from('users').select('id, full_name, phone_number').in('id', ownerIds)
+    : { data: [], error: null };
+  if (ownersError) return res.status(500).json({ success: false, message: ownersError.message });
+  const ownerById = new Map((owners || []).map((owner) => [String(owner.id), owner]));
+
+  const items = [];
+  for (const v of data || []) {
+    const [idUrl, proofUrl] = await Promise.all([
+      supabase.storage.from(BUCKET).createSignedUrl(v.id_document_url, 600),
+      supabase.storage.from(BUCKET).createSignedUrl(v.proof_of_residence_url, 600),
+    ]);
+    if (idUrl.error || proofUrl.error) {
+      console.error('GET /admin/verifications signed URLs', idUrl.error || proofUrl.error);
+      return res.status(500).json({
+        success: false,
+        message: 'Impossible de générer les liens sécurisés des documents.',
+      });
+    }
+
+    const owner = ownerById.get(String(v.owner_id));
+    items.push({
+      ...toDto(v),
+      ownerName: owner?.full_name,
+      ownerPhone: owner?.phone_number,
+      idCardUrl: idUrl.data.signedUrl,
+      proofUrl: proofUrl.data.signedUrl,
+    });
+  }
   res.json({ success: true, verifications: items });
 });
 
@@ -153,12 +168,13 @@ router.patch('/admin/verifications/:id', requireAuth, requireAdmin, async (req, 
   }
 
   const { data, error } = await supabase
-    .from('owner_verifications')
+    .from('certification_requests')
     .update({
       status,
-      rejection_reason: status === 'REJECTED' ? reason.trim() : null,
+      admin_note: status === 'REJECTED' ? reason.trim() : null,
       reviewed_by: req.user.id,
       reviewed_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
     })
     .eq('id', req.params.id)
     .eq('status', 'PENDING')
@@ -169,22 +185,30 @@ router.patch('/admin/verifications/:id', requireAuth, requireAdmin, async (req, 
   if (!data) return res.status(404).json({ success: false, message: 'Demande introuvable ou déjà traitée.' });
 
   // Met à jour le badge de vérification du propriétaire
-  await supabase
+  const { error: ownerUpdateError } = await supabase
     .from('users')
     .update({ is_identity_verified: status === 'APPROVED' })
     .eq('id', data.owner_id);
+  if (ownerUpdateError) {
+    console.error('PATCH /admin/verifications owner status', ownerUpdateError);
+    return res.status(500).json({
+      success: false,
+      message: 'La décision est enregistrée, mais le statut du profil propriétaire n’a pas été mis à jour.',
+    });
+  }
 
   // Notification au propriétaire (non bloquant si la table n’existe pas)
   try {
     const message = status === 'APPROVED'
       ? 'Félicitations ! Votre compte propriétaire a été certifié par l’administration Immo242.'
       : `Votre demande de certification a été refusée. Motif : ${reason.trim()}. Vous pouvez soumettre une nouvelle demande.`;
-    await supabase.from('notifications').insert({
+    const { error: notificationError } = await supabase.from('notifications').insert({
       user_id: String(data.owner_id),
       type: 'CERTIFICATION',
       message,
       is_read: false,
     });
+    if (notificationError) throw notificationError;
   } catch (notifErr) {
     console.warn('Notification non envoyée:', notifErr.message);
   }

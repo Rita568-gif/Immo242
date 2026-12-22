@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../models/user_model.dart';
 import '../../providers/admin_provider.dart';
 import 'admin_dashboard_screen.dart';
@@ -22,7 +23,8 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
 
     final filtered = provider.users.where((u) {
       final matchRole = _filter == 'ALL' || u.role == _filter;
-      final matchSearch = _search.isEmpty ||
+      final matchSearch =
+          _search.isEmpty ||
           u.fullName.toLowerCase().contains(_search.toLowerCase()) ||
           u.phoneNumber.contains(_search);
       return matchRole && matchSearch;
@@ -53,20 +55,27 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: ['ALL', 'TENANT', 'LANDLORD', 'ADMIN']
-                      .map((r) => Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text(r == 'ALL' ? 'Tous' : r),
-                              selected: _filter == r,
-                              selectedColor: AdminDashboardScreen.primary,
-                              labelStyle: TextStyle(
-                                color: _filter == r
-                                    ? Colors.white
-                                    : AdminDashboardScreen.textMain,
-                              ),
-                              onSelected: (_) => setState(() => _filter = r),
+                      .map(
+                        (r) => Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(r == 'ALL' ? 'Tous' : r),
+                            selected: _filter == r,
+                            selectedColor: AdminDashboardScreen.primary,
+                            labelStyle: TextStyle(
+                              color: _filter == r
+                                  ? Colors.white
+                                  : AdminDashboardScreen.textMain,
                             ),
-                          ))
+                            onSelected: (_) {
+                              setState(() => _filter = r);
+                              provider
+                                  .refreshUsers(roleFilter: r)
+                                  .catchError((_) {});
+                            },
+                          ),
+                        ),
+                      )
                       .toList(),
                 ),
               ),
@@ -76,12 +85,51 @@ class _AdminUsersTabState extends State<AdminUsersTab> {
         Expanded(
           child: RefreshIndicator(
             onRefresh: () => provider.refreshUsers(roleFilter: _filter),
-            child: filtered.isEmpty
-                ? const Center(child: Text('Aucun utilisateur'))
-                : ListView.builder(
+            child: provider.usersLoading && provider.users.isEmpty
+                ? ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: const [
+                      SizedBox(
+                        height: 240,
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                    ],
+                  )
+                : ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.symmetric(horizontal: 12),
-                    itemCount: filtered.length,
-                    itemBuilder: (_, i) => _UserCard(user: filtered[i]),
+                    children: [
+                      if (provider.usersError != null)
+                        Card(
+                          color: Colors.red.shade50,
+                          child: ListTile(
+                            title: const Text(
+                              'Impossible de charger les utilisateurs',
+                            ),
+                            subtitle: Text(provider.usersError!),
+                            trailing: IconButton(
+                              tooltip: 'Réessayer',
+                              icon: const Icon(Icons.refresh),
+                              onPressed: () => provider
+                                  .refreshUsers(roleFilter: _filter)
+                                  .catchError((_) {}),
+                            ),
+                          ),
+                        ),
+                      if (filtered.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 32),
+                          child: Center(
+                            child: Text(
+                              provider.usersError == null
+                                  ? 'Aucun utilisateur'
+                                  : 'Réessayez après avoir vérifié la connexion.',
+                            ),
+                          ),
+                        )
+                      else
+                        ...filtered.map((user) => _UserCard(user: user)),
+                    ],
                   ),
           ),
         ),
@@ -118,7 +166,11 @@ class _UserCard extends StatelessWidget {
             if (user.isIdentityVerified)
               const Padding(
                 padding: EdgeInsets.only(left: 6),
-                child: Icon(Icons.verified, color: AdminDashboardScreen.success, size: 18),
+                child: Icon(
+                  Icons.verified,
+                  color: AdminDashboardScreen.success,
+                  size: 18,
+                ),
               ),
           ],
         ),
@@ -128,7 +180,10 @@ class _UserCard extends StatelessWidget {
             Text(user.phoneNumber),
             Text(
               '${user.role} • Inscrit le ${_formatDate(user.createdAt)}',
-              style: const TextStyle(fontSize: 11, color: AdminDashboardScreen.textMuted),
+              style: const TextStyle(
+                fontSize: 11,
+                color: AdminDashboardScreen.textMuted,
+              ),
             ),
           ],
         ),
@@ -138,27 +193,37 @@ class _UserCard extends StatelessWidget {
             if (user.role == 'LANDLORD' && !user.isIdentityVerified)
               const PopupMenuItem(
                 value: 'verify',
-                child: Row(children: [
-                  Icon(Icons.verified, color: AdminDashboardScreen.success, size: 18),
-                  SizedBox(width: 8),
-                  Text('Vérifier propriétaire'),
-                ]),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.verified,
+                      color: AdminDashboardScreen.success,
+                      size: 18,
+                    ),
+                    SizedBox(width: 8),
+                    Text('Vérifier propriétaire'),
+                  ],
+                ),
               ),
             const PopupMenuItem(
               value: 'change_role',
-              child: Row(children: [
-                Icon(Icons.swap_horiz, size: 18),
-                SizedBox(width: 8),
-                Text('Changer le rôle'),
-              ]),
+              child: Row(
+                children: [
+                  Icon(Icons.swap_horiz, size: 18),
+                  SizedBox(width: 8),
+                  Text('Changer le rôle'),
+                ],
+              ),
             ),
             const PopupMenuItem(
               value: 'delete',
-              child: Row(children: [
-                Icon(Icons.delete, color: Colors.red, size: 18),
-                SizedBox(width: 8),
-                Text('Supprimer', style: TextStyle(color: Colors.red)),
-              ]),
+              child: Row(
+                children: [
+                  Icon(Icons.delete, color: Colors.red, size: 18),
+                  SizedBox(width: 8),
+                  Text('Supprimer', style: TextStyle(color: Colors.red)),
+                ],
+              ),
             ),
           ],
         ),
@@ -167,75 +232,98 @@ class _UserCard extends StatelessWidget {
   }
 
   Future<void> _onAction(
-      BuildContext context, String action, AdminProvider provider) async {
-    if (action == 'verify') {
-      await provider.verifyLandlord(user.id);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Propriétaire vérifié ✅')),
-        );
-      }
-    } else if (action == 'delete') {
-      final confirm = await showDialog<bool>(
-        context: context,
-        builder: (_) => AlertDialog(
-          title: const Text('Supprimer l\'utilisateur ?'),
-          content: Text('Cette action supprimera ${user.fullName} et toutes ses données.'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Supprimer'),
-            ),
-          ],
-        ),
-      );
-      if (confirm == true) {
-        await provider.deleteUser(user.id);
+    BuildContext context,
+    String action,
+    AdminProvider provider,
+  ) async {
+    try {
+      if (action == 'verify') {
+        await provider.verifyLandlord(user.id);
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Utilisateur supprimé')),
+            const SnackBar(content: Text('Propriétaire vérifié ✅')),
           );
         }
-      }
-    } else if (action == 'change_role') {
-      final newRole = await showDialog<String>(
-        context: context,
-        builder: (_) => SimpleDialog(
-          title: const Text('Nouveau rôle'),
-          children: ['TENANT', 'LANDLORD', 'ADMIN']
-              .map((r) => SimpleDialogOption(
+      } else if (action == 'delete') {
+        final confirm = await showDialog<bool>(
+          context: context,
+          builder: (_) => AlertDialog(
+            title: const Text('Supprimer l\'utilisateur ?'),
+            content: Text(
+              'Cette action supprimera ${user.fullName} et toutes ses données.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Annuler'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Supprimer'),
+              ),
+            ],
+          ),
+        );
+        if (confirm == true) {
+          await provider.deleteUser(user.id);
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Utilisateur supprimé')),
+            );
+          }
+        }
+      } else if (action == 'change_role') {
+        final newRole = await showDialog<String>(
+          context: context,
+          builder: (_) => SimpleDialog(
+            title: const Text('Nouveau rôle'),
+            children: ['TENANT', 'LANDLORD', 'ADMIN']
+                .map(
+                  (r) => SimpleDialogOption(
                     onPressed: () => Navigator.pop(context, r),
                     child: Text(r),
-                  ))
-              .toList(),
-        ),
-      );
-      if (newRole != null) {
-        await provider.updateUserRole(user.id, newRole);
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Rôle mis à jour : $newRole')),
-          );
+                  ),
+                )
+                .toList(),
+          ),
+        );
+        if (newRole != null) {
+          await provider.updateUserRole(user.id, newRole);
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Rôle mis à jour : $newRole')),
+            );
+          }
         }
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Action impossible : $e')));
       }
     }
   }
 
   Color _roleColor(String r) {
     switch (r) {
-      case 'ADMIN': return Colors.purple;
-      case 'LANDLORD': return AdminDashboardScreen.primary;
-      default: return AdminDashboardScreen.primaryLight;
+      case 'ADMIN':
+        return Colors.purple;
+      case 'LANDLORD':
+        return AdminDashboardScreen.primary;
+      default:
+        return AdminDashboardScreen.primaryLight;
     }
   }
 
   IconData _roleIcon(String r) {
     switch (r) {
-      case 'ADMIN': return Icons.admin_panel_settings;
-      case 'LANDLORD': return Icons.vpn_key;
-      default: return Icons.person;
+      case 'ADMIN':
+        return Icons.admin_panel_settings;
+      case 'LANDLORD':
+        return Icons.vpn_key;
+      default:
+        return Icons.person;
     }
   }
 

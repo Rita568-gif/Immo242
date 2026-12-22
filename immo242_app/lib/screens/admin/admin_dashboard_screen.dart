@@ -26,7 +26,7 @@ class AdminDashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (_) => AdminProvider()..loadDashboard(),
+      create: (_) => AdminProvider(token: token)..loadDashboard(),
       child: DefaultTabController(
         length: 6,
         child: Scaffold(
@@ -66,10 +66,7 @@ class AdminDashboardScreen extends StatelessWidget {
                   icon: Icon(Icons.currency_exchange),
                   text: 'Remboursements',
                 ),
-                Tab(
-                  icon: Icon(Icons.verified_user),
-                  text: 'Vérifications',
-                ),
+                Tab(icon: Icon(Icons.verified_user), text: 'Vérifications'),
               ],
             ),
           ),

@@ -105,23 +105,28 @@ router.post('/', requireAuth, requireOwner, upload.array('images', 5), async (re
 
     const row = {
       owner_id: req.user.id,
+      landlord_id: req.user.id,
       title: b.title.trim(),
       description: b.description?.trim() || null,
       property_type: b.propertyType,
+      type: b.propertyType,
       listing_type: listingType,
       price,
+      price_xaf: price,
       neighborhood: b.neighborhood.trim(),
       city: b.city.trim(),
       exact_address: b.exactAddress.trim(),
       contact_phone: contactPhone,
       images: urls,
+      photos_public: urls,
       is_verified: owner?.is_identity_verified === true,
     };
-    // GPS optionnel (EWKT accepté par PostGIS : POINT(longitude latitude))
+    // GPS optionnel; stored as coordinates to avoid requiring PostGIS.
     const lat = parseFloat(b.latitude);
     const lng = parseFloat(b.longitude);
     if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
-      row.location = `SRID=4326;POINT(${lng} ${lat})`;
+      row.latitude = lat;
+      row.longitude = lng;
     }
 
     const { data, error } = await supabase.from('properties').insert(row).select().single();
@@ -142,7 +147,7 @@ router.patch('/:id/status', requireAuth, requireOwner, express.json(), async (re
   }
   const { data, error } = await supabase
     .from('properties')
-    .update({ status, update_at: new Date().toISOString() }) // colonne "update_at" de ta table
+    .update({ status, updated_at: new Date().toISOString() })
     .eq('id', req.params.id)
     .eq('owner_id', req.user.id) // un propriétaire ne modifie que ses biens
     .select()

@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "check": "node --check server.js && node --check route/auth.js && node --check route/properties.js && node --check db/supabase.js",
+    "check": "node --check server.js && node --check route/auth.js && node --check route/users.js && node --check route/certifications.js && node --check route/properties.js && node --check db/supabase.js",
     "test": "npm run check"
   },
   "keywords": [],
