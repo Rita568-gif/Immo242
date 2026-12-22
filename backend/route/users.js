@@ -97,6 +97,40 @@ router.delete('/admin/users/:id', requireAuth, requireAdmin, async (req, res) =>
   return res.json({ success: true });
 });
 
+// GET /admin/stats — compteurs du dashboard admin
+router.get('/admin/stats', requireAuth, requireAdmin, async (req, res) => {
+  const count = async (table, build) => {
+    let q = supabase.from(table).select('id', { count: 'exact', head: true });
+    if (build) q = build(q);
+    const { count: n, error } = await q;
+    if (error) throw error;
+    return n ?? 0;
+  };
+
+  try {
+    const [totalUsers, totalProperties, totalVisits, verifiedLandlords] =
+      await Promise.all([
+        count('users'),
+        count('owner_properties'),
+        count('visits'),
+        count('users', (q) =>
+          q.eq('role', 'LANDLORD').eq('is_identity_verified', true)),
+      ]);
+    return res.json({
+      success: true,
+      stats: {
+        total_users: totalUsers,
+        total_properties: totalProperties,
+        total_unlocks: totalVisits,
+        verified_landlords: verifiedLandlords,
+      },
+    });
+  } catch (error) {
+    console.error('GET /admin/stats', error);
+    return res.status(500).json({ success: false, message: 'Impossible de charger les statistiques.' });
+  }
+});
+
 // GET /users/me — profil de l'utilisateur connecté
 router.get('/me', requireAuth, async (req, res) => {
   const { data: user, error } = await supabase

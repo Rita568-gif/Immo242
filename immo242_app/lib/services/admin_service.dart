@@ -74,25 +74,17 @@ class AdminService {
   }
 
   // ===== STATISTIQUES DASHBOARD =====
+  // Via le backend (clé secrète) : la clé anon est bloquée par RLS.
   Future<Map<String, int>> getDashboardStats() async {
-    final users = await _supabase.from('users').select('id');
-    final properties = await _supabase.from('properties').select('id');
-    final unlocks = await _supabase
-        .from('visit_unlocks')
-        .select('id')
-        .eq('unlock_status', 'SUCCESS');
-    final verifiedLandlords = await _supabase
-        .from('users')
-        .select('id')
-        .eq('role', 'LANDLORD')
-        .eq('is_identity_verified', true);
-
-    return {
-      'total_users': (users as List).length,
-      'total_properties': (properties as List).length,
-      'total_unlocks': (unlocks as List).length,
-      'verified_landlords': (verifiedLandlords as List).length,
-    };
+    final payload = await _adminRequest(
+      'GET',
+      Uri.parse('$backendUrl/admin/stats'),
+    );
+    final stats = payload['stats'];
+    if (stats is! Map<String, dynamic>) {
+      throw const FormatException('Statistiques invalides.');
+    }
+    return stats.map((key, value) => MapEntry(key, (value as num).toInt()));
   }
 
   // ===== GESTION DES UTILISATEURS =====
