@@ -6,6 +6,7 @@
 // celle-ci dans app.js, c'est elle qui répond et ce fichier n'est jamais appelé.
 //
 // Adapte aussi requireAuth / requireAdmin à ton middleware (req.user = { id, role }).
+export default router;
 const express = require('express');
 const multer = require('multer');
 const path = require('path');
