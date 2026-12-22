@@ -64,7 +64,7 @@ begin
       and table_name = 'properties'
       and column_name = 'landlord_id'
   ) then
-    execute 'update public.properties set owner_id = landlord_id::text where owner_id is null';
+    execute 'update public.properties set owner_id = landlord_id::uuid where owner_id is null';
   end if;
 end
 $$;
