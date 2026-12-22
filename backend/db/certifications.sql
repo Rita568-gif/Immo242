@@ -70,3 +70,18 @@ where id = 'certification-docs';
 --    (bypass RLS), donc pas de policy supplémentaire nécessaire
 --    pour l'upload. Le bucket certification-docs étant privé,
 --    personne ne peut lire les documents sans URL signée.
+
+-- 6. La table users utilise les colonnes create_at / update_at
+--    (fautes de frappe héritées) alors que le backend lit created_at.
+--    On ajoute les bonnes colonnes et on recopie les valeurs existantes.
+alter table public.users
+  add column if not exists created_at timestamptz default now(),
+  add column if not exists updated_at timestamptz default now();
+
+update public.users
+set created_at = create_at
+where created_at is null and create_at is not null;
+
+update public.users
+set updated_at = update_at
+where updated_at is null and update_at is not null;

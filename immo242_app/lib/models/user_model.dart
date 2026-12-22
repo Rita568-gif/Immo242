@@ -25,7 +25,9 @@ class UserModel {
       email: json['email'],
       role: json['role'],
       isIdentityVerified: json['is_identity_verified'] ?? false,
-      createdAt: DateTime.parse(json['created_at']),
+      createdAt: json['created_at'] != null
+          ? DateTime.parse(json['created_at'])
+          : DateTime.now(),
     );
   }
 }
