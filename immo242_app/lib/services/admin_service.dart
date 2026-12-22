@@ -50,7 +50,16 @@ class AdminService {
         );
     }
 
-    final decoded = jsonDecode(response.body);
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw FormatException(
+        'Le serveur API a renvoyé une réponse invalide '
+        '(HTTP ${response.statusCode}). Vérifiez le déploiement du backend '
+        'et la disponibilité de la route demandée.',
+      );
+    }
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Réponse invalide du serveur.');
     }
