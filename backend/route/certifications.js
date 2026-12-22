@@ -6,7 +6,7 @@ import { requireAuth, requireAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
 
-const BUCKET = 'certification-docs'; // bucket PRIVÉ : URLs signées uniquement
+const BUCKET = 'owner-documents'; // bucket PRIVÉ : URLs signées uniquement
 const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
 
 const upload = multer({
