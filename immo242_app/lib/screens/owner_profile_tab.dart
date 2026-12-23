@@ -41,6 +41,22 @@ class _OwnerProfileTabState extends State<OwnerProfileTab> {
   String get _status => (_verification?['status'] ?? 'NONE').toString();
   bool get _canSubmit => _status == 'NONE' || _status == 'REJECTED';
 
+  Map<String, dynamic> _decodeResponse(http.Response response) {
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw FormatException(
+        'Le serveur a renvoyé une réponse invalide '
+        '(HTTP ${response.statusCode}).',
+      );
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Réponse invalide du serveur.');
+    }
+    return decoded;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -51,7 +67,7 @@ class _OwnerProfileTabState extends State<OwnerProfileTab> {
     final res = await http
         .get(Uri.parse('$backendUrl$path'), headers: _headers)
         .timeout(const Duration(seconds: 20));
-    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    final data = _decodeResponse(res);
     if (res.statusCode != 200 || data['success'] != true) {
       throw Exception(data['message'] ?? 'Erreur de chargement.');
     }
@@ -64,8 +80,7 @@ class _OwnerProfileTabState extends State<OwnerProfileTab> {
       _loadError = null;
     });
     try {
-      // ⚠️ Endpoints à adapter si les vôtres ont un autre nom
-      final me = await _get('/users/me');
+      final me = await _get('/me');
       final ver = await _get('/verification/me');
       if (!mounted) return;
       setState(() {
@@ -149,7 +164,7 @@ class _OwnerProfileTabState extends State<OwnerProfileTab> {
         const Duration(seconds: 60),
       );
       final res = await http.Response.fromStream(streamed);
-      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final data = _decodeResponse(res);
       if (res.statusCode != 201 || data['success'] != true) {
         throw Exception(data['message'] ?? 'Envoi impossible.');
       }
