@@ -56,3 +56,5 @@ on conflict (id) do nothing;
 
 update storage.buckets set public = false where id = 'owner-documents';
 update storage.buckets set public = true  where id = 'property-photos';
+
+notify pgrst, 'reload schema';

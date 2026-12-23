@@ -52,9 +52,16 @@ router.post('/unlock', async (req, res) => {
     .single();
   if (error) {
     console.error('POST /visits/unlock', error);
+    const message = error.code === '23503'
+      ? 'Le schéma des visites est obsolète. Exécutez backend/db/visits.sql dans Supabase.'
+      : ['42703', 'PGRST204', 'PGRST205'].includes(error.code)
+        ? 'La base des visites doit être mise à jour. Exécutez backend/db/visits.sql dans Supabase.'
+        : error.code === '42501'
+          ? 'Le backend n’a pas les droits requis sur visits. Vérifiez la clé service_role et les droits Supabase.'
+          : 'Impossible de créer la visite.';
     return res.status(500).json({
       success: false,
-      message: 'Impossible de créer la visite.',
+      message,
     });
   }
 
