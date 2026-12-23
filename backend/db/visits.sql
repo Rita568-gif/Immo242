@@ -29,6 +29,11 @@ create index if not exists visits_pin_idx
 
 alter table public.visits enable row level security;
 
+grant usage on schema public to service_role;
+grant select, insert, update, delete
+  on table public.visits
+  to service_role;
+
 -- ============================================================
 -- Buckets Storage utilisés par le backend (service role = bypass RLS)
 -- property-photos : PUBLIC (photos des annonces)

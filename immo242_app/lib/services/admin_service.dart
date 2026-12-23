@@ -129,23 +129,41 @@ class AdminService {
 
   // ===== GESTION DES ANNONCES =====
   Future<List<PropertyModel>> getAllProperties({String? statusFilter}) async {
-    var query = _supabase.from('properties').select();
-    if (statusFilter != null && statusFilter != 'ALL') {
-      query = query.eq('status', statusFilter);
+    final uri = Uri.parse('$backendUrl/admin/properties').replace(
+      queryParameters: statusFilter != null && statusFilter != 'ALL'
+          ? {'status': statusFilter}
+          : null,
+    );
+    final payload = await _adminRequest('GET', uri);
+    final rows = payload['properties'];
+    if (rows is! List) {
+      throw const FormatException('La liste des annonces est invalide.');
     }
-    final response = await query.order('created_at', ascending: false);
-    return _parseProperties(response as List);
+    return rows.map((row) {
+      if (row is! Map<String, dynamic>) {
+        throw const FormatException('Une annonce reçue est invalide.');
+      }
+      return PropertyModel.fromJson(row);
+    }).toList();
   }
 
   Future<void> updatePropertyStatus(String propertyId, String status) async {
-    await _supabase
-        .from('properties')
-        .update({'status': status})
-        .eq('id', propertyId);
+    await _adminRequest(
+      'PATCH',
+      Uri.parse(
+        '$backendUrl/admin/properties/${Uri.encodeComponent(propertyId)}/status',
+      ),
+      body: {'status': status},
+    );
   }
 
   Future<void> deleteProperty(String propertyId) async {
-    await _supabase.from('properties').delete().eq('id', propertyId);
+    await _adminRequest(
+      'DELETE',
+      Uri.parse(
+        '$backendUrl/admin/properties/${Uri.encodeComponent(propertyId)}',
+      ),
+    );
   }
 
   // ===== GESTION DES VISITES =====

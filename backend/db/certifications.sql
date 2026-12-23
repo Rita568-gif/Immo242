@@ -52,6 +52,14 @@ create index if not exists notifications_user_idx
 
 alter table public.notifications enable row level security;
 
+grant usage on schema public to service_role;
+grant select, insert, update
+  on table public.certification_requests
+  to service_role;
+grant select, insert, update
+  on table public.notifications
+  to service_role;
+
 -- 4. Buckets Supabase Storage
 --    property-photos : public (photos de logements visibles par tous)
 --    owner-documents : PRIVÉ (pièces d'identité, accès via URLs signées admin uniquement)

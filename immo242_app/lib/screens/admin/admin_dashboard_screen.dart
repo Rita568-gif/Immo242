@@ -112,6 +112,19 @@ class _DashboardTab extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
+          if (provider.statsError != null)
+            Card(
+              color: Colors.red.shade50,
+              child: ListTile(
+                title: const Text('Impossible de charger les statistiques'),
+                subtitle: Text(provider.statsError!),
+                trailing: IconButton(
+                  tooltip: 'Réessayer',
+                  icon: const Icon(Icons.refresh),
+                  onPressed: () => provider.loadDashboard(),
+                ),
+              ),
+            ),
           GridView.count(
             crossAxisCount: 2,
             shrinkWrap: true,

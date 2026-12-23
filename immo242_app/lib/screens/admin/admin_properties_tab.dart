@@ -14,6 +14,17 @@ class AdminPropertiesTab extends StatefulWidget {
 class _AdminPropertiesTabState extends State<AdminPropertiesTab> {
   String _filter = 'ALL';
 
+  Future<void> _refreshProperties(AdminProvider provider) async {
+    try {
+      await provider.refreshProperties(statusFilter: _filter);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Impossible de charger les annonces : $error')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AdminProvider>();
@@ -49,9 +60,34 @@ class _AdminPropertiesTabState extends State<AdminPropertiesTab> {
         ),
         Expanded(
           child: RefreshIndicator(
-            onRefresh: () => provider.refreshProperties(statusFilter: _filter),
+            onRefresh: () => _refreshProperties(provider),
             child: filtered.isEmpty
-                ? const Center(child: Text('Aucune annonce'))
+                ? ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      SizedBox(
+                        height: 220,
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                provider.propertiesError ??
+                                    'Aucune annonce pour ce filtre.',
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 8),
+                              TextButton.icon(
+                                onPressed: () => _refreshProperties(provider),
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Réessayer'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
                 : ListView.builder(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     itemCount: filtered.length,

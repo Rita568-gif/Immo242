@@ -11,6 +11,30 @@ function publicUser(user) {
   return safeUser;
 }
 
+function adminProperty(property, owner) {
+  const photos = Array.isArray(property.image_urls) && property.image_urls.length
+    ? property.image_urls
+    : property.image_url
+      ? [property.image_url]
+      : [];
+
+  return {
+    id: property.id,
+    landlord_id: property.owner_id,
+    title: property.title,
+    description: property.description,
+    type: property.property_type,
+    status: property.is_archived ? 'ARCHIVED' : 'AVAILABLE',
+    price_xaf: Number(property.price),
+    neighborhood: property.neighborhood,
+    city: property.city,
+    photos_public: photos,
+    created_at: property.created_at,
+    landlord_name: owner?.full_name ?? null,
+    landlord_verified: owner?.is_identity_verified ?? false,
+  };
+}
+
 router.get('/admin/users', requireAuth, requireAdmin, async (req, res) => {
   const role = String(req.query.role || 'ALL');
   if (role !== 'ALL' && !USER_ROLES.includes(role)) {
@@ -129,6 +153,110 @@ router.get('/admin/stats', requireAuth, requireAdmin, async (req, res) => {
     console.error('GET /admin/stats', error);
     return res.status(500).json({ success: false, message: 'Impossible de charger les statistiques.' });
   }
+});
+
+router.get('/admin/properties', requireAuth, requireAdmin, async (req, res) => {
+  const status = String(req.query.status || 'ALL');
+  if (!['ALL', 'AVAILABLE', 'ARCHIVED', 'RENTED'].includes(status)) {
+    return res.status(400).json({ success: false, message: 'Filtre invalide.' });
+  }
+  if (status === 'RENTED') {
+    return res.json({ success: true, properties: [] });
+  }
+
+  let query = supabase
+    .from('owner_properties')
+    .select(
+      'id, owner_id, title, description, property_type, price, neighborhood, city, image_url, image_urls, is_archived, created_at',
+    )
+    .order('created_at', { ascending: false });
+  if (status === 'AVAILABLE') query = query.eq('is_archived', false);
+  if (status === 'ARCHIVED') query = query.eq('is_archived', true);
+
+  const { data: properties, error } = await query;
+  if (error) {
+    console.error('GET /admin/properties', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Impossible de charger les annonces.',
+    });
+  }
+
+  const ownerIds = [...new Set((properties || []).map((property) => property.owner_id))];
+  const { data: owners, error: ownersError } = ownerIds.length
+    ? await supabase
+        .from('users')
+        .select('id, full_name, is_identity_verified')
+        .in('id', ownerIds)
+    : { data: [], error: null };
+  if (ownersError) {
+    console.error('GET /admin/properties owners', ownersError);
+    return res.status(500).json({
+      success: false,
+      message: 'Impossible de charger les propriétaires des annonces.',
+    });
+  }
+
+  const ownersById = new Map(
+    (owners || []).map((owner) => [String(owner.id), owner]),
+  );
+  return res.json({
+    success: true,
+    properties: (properties || []).map((property) =>
+      adminProperty(property, ownersById.get(String(property.owner_id))),
+    ),
+  });
+});
+
+router.patch(
+  '/admin/properties/:id/status',
+  requireAuth,
+  requireAdmin,
+  async (req, res) => {
+    const status = String(req.body?.status || '');
+    if (!['AVAILABLE', 'ARCHIVED'].includes(status)) {
+      return res.status(400).json({ success: false, message: 'Statut invalide.' });
+    }
+
+    const { data, error } = await supabase
+      .from('owner_properties')
+      .update({
+        is_archived: status === 'ARCHIVED',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', req.params.id)
+      .select('id')
+      .maybeSingle();
+    if (error) {
+      console.error('PATCH /admin/properties/:id/status', error);
+      return res.status(500).json({
+        success: false,
+        message: 'Impossible de modifier le statut de l’annonce.',
+      });
+    }
+    if (!data) {
+      return res.status(404).json({ success: false, message: 'Annonce introuvable.' });
+    }
+    return res.json({ success: true });
+  },
+);
+
+router.delete('/admin/properties/:id', requireAuth, requireAdmin, async (req, res) => {
+  const { data, error } = await supabase
+    .from('owner_properties')
+    .delete()
+    .eq('id', req.params.id)
+    .select('id')
+    .maybeSingle();
+  if (error) {
+    console.error('DELETE /admin/properties/:id', error);
+    return res.status(409).json({
+      success: false,
+      message: 'Impossible de supprimer cette annonce.',
+    });
+  }
+  if (!data) return res.status(404).json({ success: false, message: 'Annonce introuvable.' });
+  return res.json({ success: true });
 });
 
 // GET /users/me — profil de l'utilisateur connecté

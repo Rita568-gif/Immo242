@@ -16,12 +16,16 @@ class AdminProvider extends ChangeNotifier {
   bool isLoading = false;
   bool usersLoading = false;
   String? usersError;
+  String? statsError;
+  String? propertiesError;
   String? errorMessage;
 
   Future<void> loadDashboard() async {
     isLoading = true;
     usersLoading = true;
     usersError = null;
+    statsError = null;
+    propertiesError = null;
     errorMessage = null;
     notifyListeners();
     try {
@@ -33,7 +37,15 @@ class AdminProvider extends ChangeNotifier {
     }
     try {
       stats = await _service.getDashboardStats();
+    } catch (e) {
+      statsError = e.toString();
+    }
+    try {
       properties = await _service.getAllProperties();
+    } catch (e) {
+      propertiesError = e.toString();
+    }
+    try {
       visits = await _service.getAllVisits();
     } catch (e) {
       errorMessage = e.toString();
@@ -58,8 +70,16 @@ class AdminProvider extends ChangeNotifier {
   }
 
   Future<void> refreshProperties({String? statusFilter}) async {
-    properties = await _service.getAllProperties(statusFilter: statusFilter);
+    propertiesError = null;
     notifyListeners();
+    try {
+      properties = await _service.getAllProperties(statusFilter: statusFilter);
+    } catch (e) {
+      propertiesError = e.toString();
+      rethrow;
+    } finally {
+      notifyListeners();
+    }
   }
 
   Future<void> refreshVisits({String? statusFilter}) async {
