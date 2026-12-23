@@ -239,9 +239,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   throw const FormatException('Réponse invalide du serveur.');
                 }
                 if (response.statusCode != 201 || decoded['success'] != true) {
-                  throw Exception(
-                    decoded['message'] ?? 'Impossible de créer la visite.',
-                  );
+                  final serverMessage = decoded['message'];
+                  final errorCode = decoded['code'];
+                  final message = serverMessage is String
+                      ? serverMessage
+                      : 'Impossible de créer la visite.';
+                  final codeSuffix =
+                      errorCode is String &&
+                          errorCode.isNotEmpty &&
+                          !message.contains(errorCode)
+                      ? ' (code $errorCode)'
+                      : '';
+                  throw Exception('$message$codeSuffix');
                 }
 
                 final visit = decoded['visit'];

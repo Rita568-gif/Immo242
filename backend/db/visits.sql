@@ -21,7 +21,25 @@ create table if not exists public.visits (
 );
 
 alter table public.visits
-  add column if not exists tenant_phone text;
+  add column if not exists id uuid not null default gen_random_uuid(),
+  add column if not exists property_id uuid,
+  add column if not exists owner_id text,
+  add column if not exists tenant_id text,
+  add column if not exists tenant_phone text,
+  add column if not exists visit_status text not null default 'UNLOCKED',
+  add column if not exists pin_code text,
+  add column if not exists pin_expires_at timestamptz,
+  add column if not exists owner_rating integer,
+  add column if not exists validated_at timestamptz,
+  add column if not exists completed_at timestamptz,
+  add column if not exists created_at timestamptz not null default now(),
+  add column if not exists updated_at timestamptz not null default now();
+
+alter table public.visits
+  alter column id set default gen_random_uuid(),
+  alter column visit_status set default 'UNLOCKED',
+  alter column created_at set default now(),
+  alter column updated_at set default now();
 
 -- Listings are stored in owner_properties and tenant_id is an anonymous UUID.
 -- Remove legacy foreign keys that still point to properties/users.
@@ -43,6 +61,27 @@ begin
   end loop;
 end
 $$;
+
+do $$
+declare
+  constraint_name text;
+begin
+  for constraint_name in
+    select conname
+    from pg_constraint
+    where conrelid = 'public.visits'::regclass
+      and contype = 'c'
+      and pg_get_constraintdef(oid) ilike '%visit_status%'
+  loop
+    execute format('alter table public.visits drop constraint %I', constraint_name);
+  end loop;
+end
+$$;
+
+alter table public.visits
+  add constraint visits_visit_status_check
+  check (visit_status in ('UNLOCKED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'))
+  not valid;
 
 create index if not exists visits_owner_idx
   on public.visits (owner_id, created_at desc);
