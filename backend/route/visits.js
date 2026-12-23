@@ -45,6 +45,7 @@ router.post('/unlock', async (req, res) => {
       owner_id: property.owner_id,
       tenant_id: randomUUID(),
       tenant_phone: phone,
+      visit_status: 'UNLOCKED',
       pin_code: pinCode,
       pin_expires_at: expiresAt.toISOString(),
     })
