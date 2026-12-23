@@ -23,10 +23,26 @@ create table if not exists public.visits (
 alter table public.visits
   add column if not exists tenant_phone text;
 
--- Listings are stored in owner_properties. Remove the legacy FK to properties;
--- the API verifies that new visit IDs belong to an active owner_properties row.
-alter table public.visits
-  drop constraint if exists visits_property_id_fkey;
+-- Listings are stored in owner_properties and tenant_id is an anonymous UUID.
+-- Remove legacy foreign keys that still point to properties/users.
+do $$
+declare
+  fk_name text;
+begin
+  for fk_name in
+    select distinct constraint_row.conname
+    from pg_constraint constraint_row
+    join pg_attribute column_row
+      on column_row.attrelid = constraint_row.conrelid
+      and column_row.attnum = any(constraint_row.conkey)
+    where constraint_row.conrelid = 'public.visits'::regclass
+      and constraint_row.contype = 'f'
+      and column_row.attname in ('property_id', 'tenant_id')
+  loop
+    execute format('alter table public.visits drop constraint %I', fk_name);
+  end loop;
+end
+$$;
 
 create index if not exists visits_owner_idx
   on public.visits (owner_id, created_at desc);
