@@ -1,10 +1,74 @@
 import express from 'express';
+import { randomInt, randomUUID } from 'node:crypto';
 import { supabase } from '../db/supabase.js';
 import { requireAuth, requireOwner } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// Toutes les routes visites sont réservées aux propriétaires
+// MVP : le paiement est simulé, mais le PIN et la visite sont persistés côté serveur.
+router.post('/unlock', async (req, res) => {
+  const propertyId = String(req.body?.property_id || '').trim();
+  const phone = String(req.body?.phone_number || '').replace(/\s+/g, '');
+  if (!propertyId || !/^\+242(04|05|06)\d{7}$/.test(phone)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Annonce et numéro valide (+24204/05/06 suivi de 7 chiffres) requis.',
+    });
+  }
+
+  const { data: property, error: propertyError } = await supabase
+    .from('owner_properties')
+    .select('id, owner_id')
+    .eq('id', propertyId)
+    .eq('is_archived', false)
+    .maybeSingle();
+  if (propertyError) {
+    console.error('POST /visits/unlock property', propertyError);
+    return res.status(500).json({
+      success: false,
+      message: 'Impossible de vérifier cette annonce.',
+    });
+  }
+  if (!property) {
+    return res.status(404).json({
+      success: false,
+      message: 'Annonce introuvable ou indisponible.',
+    });
+  }
+
+  const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+  const pinCode = String(randomInt(1000, 10000));
+  const { data: visit, error } = await supabase
+    .from('visits')
+    .insert({
+      property_id: property.id,
+      owner_id: property.owner_id,
+      tenant_id: randomUUID(),
+      tenant_phone: phone,
+      pin_code: pinCode,
+      pin_expires_at: expiresAt.toISOString(),
+    })
+    .select('id')
+    .single();
+  if (error) {
+    console.error('POST /visits/unlock', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Impossible de créer la visite.',
+    });
+  }
+
+  return res.status(201).json({
+    success: true,
+    visit: {
+      id: visit.id,
+      pinCode,
+      pinExpiresAt: expiresAt.toISOString(),
+    },
+  });
+});
+
+// Toutes les autres routes visites sont réservées aux propriétaires
 router.use(requireAuth, requireOwner);
 
 // GET /visits/owner — visites des biens du propriétaire connecté
@@ -24,7 +88,10 @@ router.get('/owner', async (req, res) => {
   const propertyIds = [...new Set(list.map((v) => v.property_id).filter(Boolean))];
   const tenantIds = [...new Set(list.map((v) => v.tenant_id).filter(Boolean))];
 
-  const [{ data: properties }, { data: tenants }] = await Promise.all([
+  const [{ data: properties }, { data: legacyProperties }, { data: tenants }] = await Promise.all([
+    propertyIds.length
+      ? supabase.from('owner_properties').select('id, title').in('id', propertyIds)
+      : { data: [] },
     propertyIds.length
       ? supabase.from('properties').select('id, title').in('id', propertyIds)
       : { data: [] },
@@ -34,6 +101,9 @@ router.get('/owner', async (req, res) => {
   ]);
 
   const propertyMap = new Map((properties || []).map((p) => [p.id, p.title]));
+  for (const property of legacyProperties || []) {
+    if (!propertyMap.has(property.id)) propertyMap.set(property.id, property.title);
+  }
   const tenantMap = new Map((tenants || []).map((u) => [String(u.id), u.full_name]));
 
   const result = list.map((v) => ({
@@ -41,7 +111,7 @@ router.get('/owner', async (req, res) => {
     propertyId: v.property_id,
     propertyTitle: propertyMap.get(v.property_id) ?? 'Bien supprimé',
     tenantId: v.tenant_id,
-    tenantName: tenantMap.get(String(v.tenant_id)) ?? 'Visiteur',
+    tenantName: tenantMap.get(String(v.tenant_id)) ?? v.tenant_phone ?? 'Visiteur',
     visitStatus: v.visit_status,
     status: v.visit_status,
     pinExpiresAt: v.pin_expires_at,

@@ -5,9 +5,10 @@
 
 create table if not exists public.visits (
   id uuid primary key default gen_random_uuid(),
-  property_id uuid not null references public.properties(id) on delete cascade,
+  property_id uuid not null,
   owner_id text not null,
   tenant_id text not null,
+  tenant_phone text,
   visit_status text not null default 'UNLOCKED'
     check (visit_status in ('UNLOCKED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED')),
   pin_code text,
@@ -18,6 +19,14 @@ create table if not exists public.visits (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.visits
+  add column if not exists tenant_phone text;
+
+-- Listings are stored in owner_properties. Remove the legacy FK to properties;
+-- the API verifies that new visit IDs belong to an active owner_properties row.
+alter table public.visits
+  drop constraint if exists visits_property_id_fkey;
 
 create index if not exists visits_owner_idx
   on public.visits (owner_id, created_at desc);

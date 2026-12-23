@@ -1068,7 +1068,7 @@ class _OwnerVisitsTabState extends State<_OwnerVisitsTab> {
       _snack('Choisissez le bien visité.', isError: true);
       return;
     }
-    if (pin.length != 4) {
+    if (!RegExp(r'^\d{4}$').hasMatch(pin)) {
       HapticFeedback.heavyImpact();
       _snack('Entrez le code PIN à 4 chiffres.', isError: true);
       return;
@@ -1099,7 +1099,10 @@ class _OwnerVisitsTabState extends State<_OwnerVisitsTab> {
         await _load();
       } else {
         HapticFeedback.heavyImpact(); // retour haptique du cahier des charges
-        _snack('Code PIN incorrect. Veuillez réessayer.', isError: true);
+        _snack(
+          data['message'] ?? 'Code PIN incorrect. Veuillez réessayer.',
+          isError: true,
+        );
       }
     } catch (error) {
       HapticFeedback.heavyImpact();

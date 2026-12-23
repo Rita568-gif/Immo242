@@ -1,6 +1,5 @@
 // lib/screens/home_screen.dart
 import 'dart:convert';
-import 'dart:math';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -37,9 +36,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // Code PIN à 4 chiffres généré pour chaque bien débloqué (clé = property.id)
   final Map<String, String> _propertyPins = {};
-
-  // Générateur aléatoire utilisé pour simuler la création d'un code PIN à 4 chiffres
-  final Random _random = Random();
 
   // Critères de recherche / filtrage actifs
   String _selectedCity = 'Toutes';
@@ -177,13 +173,8 @@ class _HomeScreenState extends State<HomeScreen> {
   // LOGIQUE MÉTIER : PAIEMENT (1 %) ET GÉNÉRATION DU CODE PIN
   // ===========================================================================
 
-  /// Génère un code PIN aléatoire compris entre 1000 et 9999.
-  String _generatePinCode() {
-    return (1000 + _random.nextInt(9000)).toString();
-  }
-
   /// Ouvre la modale de paiement (1 % du prix) pour débloquer un bien
-  /// et afficher son code PIN de visite.
+  /// et demande au backend de créer la visite et son code PIN.
   Future<void> _onUnlockPressed(Property property) async {
     // Calcul des frais de déblocage : 1 % du prix du bien
     final feeXaf = (property.price * 0.01).round();
@@ -208,12 +199,11 @@ class _HomeScreenState extends State<HomeScreen> {
           builder: (context, setModalState) {
             /// Valide le numéro, simule le paiement puis enregistre le déblocage.
             Future<void> confirmPayment() async {
-              final phone = phoneController.text.trim();
+              final phone = phoneController.text.replaceAll(RegExp(r'\s+'), '');
 
-              // Vérification minimale du format du numéro de téléphone
-              if (phone.length < 8) {
+              if (!RegExp(r'^\+242(04|05|06)\d{7}$').hasMatch(phone)) {
                 setModalState(() {
-                  errorMessage = 'Entre un numéro valide (+242...).';
+                  errorMessage = 'Entre un numéro valide : +24204, +24205 ou +24206 suivi de 7 chiffres.';
                 });
                 return;
               }
@@ -224,22 +214,65 @@ class _HomeScreenState extends State<HomeScreen> {
                 errorMessage = null;
               });
 
-              // Simulation d'une requête réseau / Push USSD (à remplacer par l'API)
-              await Future.delayed(const Duration(seconds: 1));
-              final pin = _generatePinCode();
+              try {
+                await Future.delayed(const Duration(seconds: 1));
+                final response = await _httpClient
+                    .post(
+                      Uri.parse('$backendUrl/visits/unlock'),
+                      headers: {'Content-Type': 'application/json'},
+                      body: jsonEncode({
+                        'property_id': property.id,
+                        'phone_number': phone,
+                      }),
+                    )
+                    .timeout(const Duration(seconds: 20));
+                final Object? decoded;
+                try {
+                  decoded = jsonDecode(response.body);
+                } on FormatException {
+                  throw FormatException(
+                    'Le serveur a renvoyé une réponse invalide '
+                    '(HTTP ${response.statusCode}).',
+                  );
+                }
+                if (decoded is! Map<String, dynamic>) {
+                  throw const FormatException('Réponse invalide du serveur.');
+                }
+                if (response.statusCode != 201 || decoded['success'] != true) {
+                  throw Exception(
+                    decoded['message'] ?? 'Impossible de créer la visite.',
+                  );
+                }
 
-              // Vérifie que l'écran est toujours monté avant de modifier son état
-              if (!mounted) return;
-              setState(() {
-                _unlockedPropertyIds.add(property.id);
-                _propertyPins[property.id] = pin;
-              });
+                final visit = decoded['visit'];
+                final pin = visit is Map<String, dynamic>
+                    ? visit['pinCode']
+                    : null;
+                if (pin is! String || !RegExp(r'^\d{4}$').hasMatch(pin)) {
+                  throw const FormatException(
+                    'Le serveur n’a pas renvoyé de code PIN valide.',
+                  );
+                }
+                if (!mounted || !context.mounted) return;
 
-              // Affiche l'écran de confirmation avec le code PIN dans la modale
-              setModalState(() {
-                isPaying = false;
-                generatedPin = pin;
-              });
+                setState(() {
+                  _unlockedPropertyIds.add(property.id);
+                  _propertyPins[property.id] = pin;
+                });
+                setModalState(() {
+                  isPaying = false;
+                  generatedPin = pin;
+                });
+              } catch (error) {
+                if (!context.mounted) return;
+                setModalState(() {
+                  isPaying = false;
+                  errorMessage = error.toString().replaceFirst(
+                    'Exception: ',
+                    '',
+                  );
+                });
+              }
             }
 
             return Padding(
@@ -256,7 +289,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Débloquer la visite (1 %)',
+                          'Débloquer la visite',
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
@@ -265,7 +298,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Frais de déblocage : $feeXaf FCFA',
+                          'Montant simulé : $feeXaf FCFA (aucun débit réel)',
                           style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.bold,
@@ -350,7 +383,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                       color: Colors.white,
                                     ),
                                   )
-                                : Text('Payer $feeXaf FCFA'),
+                                : const Text('Simuler le déblocage'),
                           ),
                         ),
                       ],
@@ -367,7 +400,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const SizedBox(height: 10),
                         const Text(
-                          'Paiement validé — Code PIN de visite',
+                          'Simulation terminée — Code PIN de visite',
                           style: TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.bold,
