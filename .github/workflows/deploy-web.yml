@@ -45,5 +45,5 @@ jobs:
             exit 1
           fi
           printf 'Production deployment: %s\n' "$DEPLOYMENT_URL"
-          vercel alias set "$DEPLOYMENT_URL" immo242.vercel.app --yes --token="${{ secrets.VERCEL_TOKEN }}" --cwd ./build/web
+          vercel alias set "$DEPLOYMENT_URL" immo242.vercel.app --token="${{ secrets.VERCEL_TOKEN }}" --cwd ./build/web
           curl --fail --silent --show-error --retry 5 --retry-delay 2 https://immo242.vercel.app/ | grep -qi '<title>immo242_app</title>'
