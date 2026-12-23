@@ -41,6 +41,27 @@ const toDto = (p) => {
   };
 };
 
+// ---------- ANNONCES PUBLIQUES ----------
+router.get('/public', async (req, res) => {
+  const { data, error } = await supabase
+    .from('owner_properties')
+    .select(
+      'id, title, description, price, neighborhood, city, property_type, listing_type, image_url, image_urls, visit_count, is_archived',
+    )
+    .eq('is_archived', false)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.error('GET /properties/public', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Impossible de charger les annonces.',
+    });
+  }
+
+  return res.json({ success: true, properties: (data || []).map(toDto) });
+});
+
 // ---------- LISTE DES ANNONCES DU PROPRIÉTAIRE ----------
 router.get('/', requireAuth, requireOwner, async (req, res) => {
   const { data, error } = await supabase

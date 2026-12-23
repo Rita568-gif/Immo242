@@ -17,3 +17,8 @@ create index if not exists owner_properties_owner_created_idx
   on public.owner_properties (owner_id, created_at desc);
 
 alter table public.owner_properties enable row level security;
+
+grant usage on schema public to service_role;
+grant select, insert, update, delete
+  on table public.owner_properties
+  to service_role;

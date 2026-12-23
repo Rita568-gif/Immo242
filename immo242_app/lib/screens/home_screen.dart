@@ -1,10 +1,13 @@
 // lib/screens/home_screen.dart
+import 'dart:convert';
 import 'dart:math';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../models/property.dart';
+import '../services/api.dart';
 import '../theme.dart';
 import 'login_screen.dart';
 
@@ -13,13 +16,18 @@ import 'login_screen.dart';
 /// - Les informations sensibles (titre, localisation, contact) sont floutées
 ///   tant que le bien n'a pas été débloqué via la modale de paiement (1 %).
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.httpClient});
+
+  final http.Client? httpClient;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  late final http.Client _httpClient;
+  late final bool _ownsHttpClient;
+
   // ===========================================================================
   // ÉTAT DE L'ÉCRAN, FILTRES ET DONNÉES
   // ===========================================================================
@@ -38,6 +46,8 @@ class _HomeScreenState extends State<HomeScreen> {
   String _selectedType = 'Tous';
   double? _maxBudget;
   final TextEditingController _budgetController = TextEditingController();
+  bool _isLoading = true;
+  String? _loadError;
 
   // Options proposées dans les filtres
   final List<String> _cities = const ['Toutes', 'Brazzaville', 'Pointe-Noire'];
@@ -48,43 +58,13 @@ class _HomeScreenState extends State<HomeScreen> {
     'STUDIO',
   ];
 
-  // Données fictives (mocks) pour tester l'interface avant le branchement API
-  final List<Property> _properties = [
-    Property(
-      id: '1',
-      title: 'Appartement 3 chambres - Centre Ville',
-      price: 250000,
-      neighborhood: 'Centre-Ville',
-      city: 'Brazzaville',
-      propertyType: 'APARTMENT',
-      visitCount: 5,
-      imageUrl: 'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=500&q=80',
-    ),
-    Property(
-      id: '2',
-      title: 'Villa moderne avec jardin',
-      price: 600000,
-      neighborhood: 'Bacongo',
-      city: 'Brazzaville',
-      propertyType: 'HOUSE',
-      visitCount: 12,
-      imageUrl: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=500&q=80',
-    ),
-    Property(
-      id: '3',
-      title: 'Studio meublé - Proche plage',
-      price: 120000,
-      neighborhood: 'Mpaka',
-      city: 'Pointe-Noire',
-      propertyType: 'STUDIO',
-      visitCount: 2,
-      imageUrl: 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=500&q=80',
-    ),
-  ];
+  List<Property> _properties = [];
 
   /// Retourne la liste des biens correspondant aux filtres actifs.
   List<Property> get _filteredProperties {
     return _properties.where((property) {
+      if (property.isArchived) return false;
+
       final matchesCity =
           _selectedCity == 'Toutes' ||
           property.city.toLowerCase() == _selectedCity.toLowerCase();
@@ -97,6 +77,70 @@ class _HomeScreenState extends State<HomeScreen> {
 
       return matchesCity && matchesType && matchesBudget;
     }).toList();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsHttpClient = widget.httpClient == null;
+    _httpClient = widget.httpClient ?? http.Client();
+    _loadProperties();
+  }
+
+  Future<void> _loadProperties() async {
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
+
+    try {
+      final response = await _httpClient
+          .get(Uri.parse('$backendUrl/properties/public'))
+          .timeout(const Duration(seconds: 20));
+      final dynamic payload;
+      try {
+        payload = jsonDecode(response.body);
+      } on FormatException {
+        throw FormatException(
+          'Le serveur a renvoyé une réponse invalide '
+          '(HTTP ${response.statusCode}).',
+        );
+      }
+
+      if (payload is! Map<String, dynamic>) {
+        throw const FormatException('Réponse invalide du serveur.');
+      }
+      if (response.statusCode < 200 ||
+          response.statusCode >= 300 ||
+          payload['success'] != true) {
+        throw Exception(
+          payload['message'] ?? 'Impossible de charger les annonces.',
+        );
+      }
+
+      final rows = payload['properties'];
+      if (rows is! List) {
+        throw const FormatException('La liste des annonces est invalide.');
+      }
+      final properties = rows.map((row) {
+        if (row is! Map<String, dynamic>) {
+          throw const FormatException('Une annonce reçue est invalide.');
+        }
+        return Property.fromJson(row);
+      }).toList();
+
+      if (!mounted) return;
+      setState(() {
+        _properties = properties;
+        _isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = error.toString();
+        _isLoading = false;
+      });
+    }
   }
 
   /// Met à jour le budget maximum à partir du champ texte.
@@ -125,6 +169,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     // Libération du contrôleur du champ budget à la destruction de l'écran
     _budgetController.dispose();
+    if (_ownsHttpClient) _httpClient.close();
     super.dispose();
   }
 
@@ -574,6 +619,11 @@ class _HomeScreenState extends State<HomeScreen> {
         foregroundColor: AppColors.primary,
         elevation: 0,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh, color: AppColors.primary),
+            tooltip: 'Actualiser les annonces',
+            onPressed: _isLoading ? null : _loadProperties,
+          ),
           // Accès rapide vers l'écran de connexion
           IconButton(
             icon: const Icon(Icons.login, color: AppColors.primary),
@@ -591,23 +641,59 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           _buildFilterBar(),
           Expanded(
-            child: visibleProperties.isEmpty
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _loadError != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            'Impossible de charger les annonces.',
+                            style: TextStyle(
+                              color: AppColors.textMain,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            _loadError!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: AppColors.textMuted),
+                          ),
+                          const SizedBox(height: 8),
+                          TextButton.icon(
+                            onPressed: _loadProperties,
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Réessayer'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : visibleProperties.isEmpty
                 ? Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text(
-                          'Aucun bien ne correspond à ces filtres.',
-                          style: TextStyle(color: AppColors.textMuted),
+                        Text(
+                          _properties.isEmpty
+                              ? 'Aucune annonce publiée pour le moment.'
+                              : 'Aucun bien ne correspond à ces filtres.',
+                          style: const TextStyle(color: AppColors.textMuted),
                         ),
-                        const SizedBox(height: 8),
-                        TextButton(
-                          onPressed: _resetFilters,
-                          style: TextButton.styleFrom(
-                            foregroundColor: AppColors.primary,
+                        if (_properties.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: _resetFilters,
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.primary,
+                            ),
+                            child: const Text('Réinitialiser les filtres'),
                           ),
-                          child: const Text('Réinitialiser les filtres'),
-                        ),
+                        ],
                       ],
                     ),
                   )
